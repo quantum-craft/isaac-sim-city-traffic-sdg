@@ -1,0 +1,111 @@
+{
+ "what": "One capture round = rep.orchestrator.step_async(rt_subframes=8, delta_time=0.0) on ten 1280x720 render products (the CCTV cameras) with rgb, bounding_box_2d_tight and semantic_segmentation attached; stage stopped; two warm-up rounds, then five timed. Each set of species was measured in its own Isaac Sim session.",
+ "species_red_ash_white_ash_black_oak": {
+  "trees": [
+   105,
+   99,
+   141
+  ],
+  "instances_in_flat_instancers": 540371,
+  "rounds": [
+   {
+    "case": "flat_labelled",
+    "seconds_per_round": [
+     6.139,
+     6.131,
+     6.028,
+     6.132,
+     6.128
+    ],
+    "median_s": 6.131
+   },
+   {
+    "case": "flat_unlabelled",
+    "seconds_per_round": [
+     5.992,
+     6.086,
+     6.029,
+     5.951,
+     6.028
+    ],
+    "median_s": 6.028
+   },
+   {
+    "case": "nested_unlabelled",
+    "seconds_per_round": [
+     3.926,
+     3.94,
+     3.923,
+     3.93,
+     3.936
+    ],
+    "median_s": 3.93
+   },
+   {
+    "case": "no_trees",
+    "seconds_per_round": [
+     1.699,
+     1.696,
+     1.693,
+     1.694,
+     1.696
+    ],
+    "median_s": 1.696
+   }
+  ]
+ },
+ "species_red_ash_white_ash_largetooth_aspen": {
+  "trees": [
+   105,
+   99,
+   141
+  ],
+  "instances_in_flat_instancers": 13272,
+  "rounds": [
+   {
+    "case": "flat",
+    "seconds_per_round": [
+     1.165,
+     1.181,
+     1.179,
+     1.185,
+     1.172
+    ],
+    "median_s": 1.179
+   },
+   {
+    "case": "nested",
+    "seconds_per_round": [
+     1.105,
+     1.106,
+     1.106,
+     1.103,
+     1.102
+    ],
+    "median_s": 1.105
+   },
+   {
+    "case": "no_trees",
+    "seconds_per_round": [
+     1.018,
+     1.016,
+     1.02,
+     1.019,
+     1.016
+    ],
+    "median_s": 1.018
+   },
+   {
+    "case": "flat_again",
+    "seconds_per_round": [
+     1.094,
+     1.092,
+     1.091,
+     1.099,
+     1.098
+    ],
+    "median_s": 1.094
+   }
+  ]
+ }
+}
