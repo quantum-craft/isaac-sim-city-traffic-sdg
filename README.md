@@ -11,6 +11,14 @@ recorded or live) are written to USD prims, set how many cars enter each road, w
 and how fast they drive, and the simulated flow on every street segment is checked against the
 measurement.
 
+The cars are real vehicle models converted to USD and composed into the stage with references,
+payloads, variant sets (paint, level of detail) and instancing; the scenery uses NVIDIA's asset
+library for the sky, the road materials and the trees. A scale test measures what instancing,
+payloads and the level of detail are worth, and a small analysis module computes how much of the
+sidewalks is in shade at a given hour.
+
+![The city: overview, a CCTV view and street level](docs/images/city_models.jpg)
+
 ![Ten CCTV views of the running city](docs/images/city_10cams.png)
 
 ## What it shows
@@ -31,6 +39,11 @@ measurement.
 | Kit extension | `exts/citytwin.traffic.data/` | Traffic Data panel (omni.ui): source, flow scale, detector table, validation status; talks to the simulation only through the stage |
 | Validation | `city/offline_traffic_test.py`, `city/test_traffic_data.py`, `results/` | Simulated against measured flow per segment (GEH), a flow-scale sweep that finds the capacity of the network, unit tests of the data layer, logic tested without Isaac Sim, A/B runs of the capture settings |
 | Static domain randomization | `replicator_static/` | Classic Replicator SDG: random cars, people, lighting and camera per frame |
+| 3D model integration | `assets/tools/import_vehicle.py`, `assets/vehicles/` | Two open-licence vehicle models converted to USD: units and axes, per-corner normals, PBR textures, three levels of detail |
+| USD composition | `assets/README.md` | Reference, payload, variant sets, instancing, purpose, PointInstancer, sublayer and overrides: what each one does in this stage, and four things that are easy to get wrong |
+| Materials and scenery | `city/build_city.py` | HDR sky, MDL road materials projected in world space, window textures on the buildings, street trees from NVIDIA's library with their units corrected |
+| Scale test | `city/tools/bench_assets.py`, `results/assets/` | 160 to 2000 cars, instanced or not, three levels of detail, payloads loaded or not: opening time, frame rate, memory |
+| Analysis module | `city/tools/shade_analysis.py`, `results/shade/` | Shade on the sidewalks by date and hour, from the buildings and from the trees, computed by looking at the city from the sun with two Replicator annotators |
 
 Sample output (camera 7, round 4): annotated RGB and semantic mask; the boxes are in
 `results/sample_bbox_cam7_0004.json`.
@@ -42,7 +55,9 @@ Sample output (camera 7, round 4): annotated RGB and semantic mask; the boxes ar
 Default settings: traffic from one recorded hour of Taoyuan detector data (Saturday 2026-12-12,
 14:51 to 15:55, 33 frames), `flowScale` 0.12.
 
-One 7-minute run in Isaac Sim (`results/data/isaac_replay_scale_0.12.json`):
+One 7-minute run in Isaac Sim, with box cars and plain scenery (`VEHICLES = "boxes"`, `SCENERY = "plain"`;
+`results/data/isaac_replay_scale_0.12.json`). The same run with the vehicle models and the textured scenery
+is in [assets/README.md](assets/README.md#measurements):
 
 - 160 car bodies, 80 on the road at the start and 34 at the end (226 entered and 272 left at the
   boundary), 120 pedestrians, 25 junctions; 25,172 fixed 60 Hz logic steps, 2.60 ms of logic per step
@@ -67,6 +82,20 @@ traffic data was added); the table is in
 
 ![Motion trails before and after](docs/images/ghosting_before_after.png)
 
+Models, materials and scale (`assets/README.md`): with instanced vehicle models the same run reaches a
+real-time factor of 0.82, and with the textured scenery and 345 street trees on top 0.78; every traffic
+statistic of the textured run is identical to the one without scenery, as it must be. 2000 instanced
+sedans (25 million triangles) open in 0.83 s against 6.43 s without instancing, and render at 4K at the
+same 66 frames per second either way. The numbers and what they mean:
+[assets/README.md](assets/README.md#measurements).
+
+Shade analysis (`city/tools/shade_analysis.py`): at noon on 21 June the sun stands 88 degrees high over
+this street grid, the buildings shade none of the 15,300 m2 of walkway and the 345 street trees shade
+6.0 % of it; at 15:00 on 21 December the buildings shade 71.7 % and the trees add 2.4 points. Method,
+all six cases and the checks: [city/README.md](city/README.md#shade-analysis).
+
+![Shade on the walkways at six times of the year](docs/images/shade_maps.jpg)
+
 ## Run it
 
 Requirements: Isaac Sim 6.2 (tested with the Windows standalone build) and an NVIDIA RTX GPU.
@@ -83,6 +112,10 @@ Requirements: Isaac Sim 6.2 (tested with the Windows standalone build) and an NV
    After about 25 seconds the city is built, the **Traffic Data** panel opens and the viewport
    shows the overview camera. Run this line again after every start of Isaac Sim; the stage is
    generated, so nothing needs to be saved.
+   The first build reads the sky, four materials and three trees from NVIDIA's asset library over the
+   network (on the order of 100 MB, cached by Isaac Sim afterwards); without a connection the city is
+   built with flat colours instead. `SCENERY`, `VEHICLES`, `VEHICLE_LOD` and `INSTANCEABLE` at the
+   top of `build_city.py` switch between the textured city with models and the plain one with boxes.
 3. Press **Play** (left toolbar). Cars and pedestrians move and the signals cycle. Cars enter and
    leave at the ends of the boundary roads as the recorded detector data says; the panel shows
    the readings, and the strips along the kerbs are coloured by the measured speed. Every 10
@@ -111,6 +144,7 @@ Without Isaac Sim, the traffic logic and the data layer can be checked with plai
 python city/offline_traffic_test.py
 python city/offline_traffic_test.py --data city/data/replay_taoyuan_20261212_afternoon.jsonl
 python -m unittest city/test_traffic_data.py
+python city/tools/check_flat_trees.py        # needs usd-core: the tree instancers against plain placement
 ```
 
 ### Static Replicator demo
@@ -135,13 +169,20 @@ city/
   data/                    detector-to-segment mapping, recorded replay
   offline_traffic_test.py  traffic logic without Isaac Sim
   test_traffic_data.py     unit tests of the data layer
-  tools/                   recorder, replay and mapping builders, measurement and A/B scripts
+  tools/                   recorder, replay and mapping builders, measurement and A/B scripts,
+                           asset scale test (bench_assets.py), shade analysis (shade_analysis.py)
   README.md                details
+assets/
+  vehicles/                the vehicle models as USD assets (interface layer, payloads, textures)
+  textures/                window textures for the buildings
+  tools/                   model importer, facade texture generator
+  README.md                how the stage is composed from the assets, levels of detail, measurements
+  THIRD_PARTY.md           sources and licences of the models
 exts/
   citytwin.traffic.data/   Kit extension: the Traffic Data panel
 replicator_static/
   replicator_cars.py       per-frame domain randomization with Replicator
-results/                   stats of the data runs and the A/B runs, sample annotation
+results/                   stats of the data runs, the A/B runs, the asset scale test and the shade analysis
 docs/images/               figures used here
 output/                    generated, not in git
 ```
