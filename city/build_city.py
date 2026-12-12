@@ -26,7 +26,7 @@ import carb
 import omni.kit.app
 import omni.kit.commands
 import omni.usd
-from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, Vt
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade, Vt
 
 
 def _here(expect):
@@ -42,7 +42,14 @@ def _here(expect):
     return here
 
 
+def _knob(name, default):
+    """Optional override from a carb setting (/citytraffic/<name>), used by the benchmark scripts."""
+    v = carb.settings.get_settings().get("/citytraffic/" + name)
+    return default if v is None or v == "" else type(default)(v)
+
+
 HERE = _here("traffic_behavior.py")                           # <repo>/city
+ASSETS = os.path.join(os.path.dirname(HERE), "assets").replace("\\", "/")
 BEHAVIOR_PATH = os.path.join(HERE, "traffic_behavior.py").replace("\\", "/")
 OUT_DIR = os.path.join(os.path.dirname(HERE), "output", "city")  # <repo>/output/city
 
@@ -65,6 +72,29 @@ FLOW_SCALE = 0.12        # simulated cars per measured passenger-car unit (one l
 FRAME_SECONDS = 20.0     # replay: simulated seconds per recorded minute (60 = real time)
 N_SPARE = 80             # extra cars parked in a depot under the city, used when traffic enters
 DEPOT_Z = -30.0
+
+# what a car looks like. "models": every car references a USD asset from <repo>/assets/vehicles and picks
+# its paint and level of detail with variants; "boxes": the original primitives, no files needed.
+VEHICLES = "models"
+VEHICLE_ASSET = "vehicles/sedan_model3/sedan_model3.usda"   # relative to <repo>/assets
+VEHICLE_LOD = "high"     # LOD variant: "high", "mid" or "low"
+INSTANCEABLE = True      # cars with the same paint and LOD share one prototype (scenegraph instancing)
+PAINTS = ["white", "black", "silver", "red", "blue", "grey", "yellow"]   # variant names, same order as the box palette
+
+# what the city looks like. "textured": an HDR sky, road and sidewalk materials and street trees from
+# NVIDIA's asset library (read over the network the first time, then cached) and window textures on the
+# buildings (<repo>/assets/textures); "plain": flat colours, nothing to load.
+SCENERY = "textured"
+SKY = "/NVIDIA/Assets/Skies/Cloudy/champagne_castle_1_4k.hdr"            # paths below the library root
+ROAD_MDL = ("/NVIDIA/Materials/Base/Natural/Asphalt.mdl", "Asphalt")
+SIDEWALK_MDL = ("/NVIDIA/Materials/Base/Masonry/Concrete_Smooth.mdl", "Concrete_Smooth")
+ROOF_MDL = ("/NVIDIA/Materials/Base/Masonry/Concrete_Rough.mdl", "Concrete_Rough")
+FIELD_MDL = ("/NVIDIA/Materials/Base/Natural/Grass_Cut.mdl", "Grass_Cut")
+TREES = ["/NVIDIA/Assets/Vegetation/Trees/Red_Ash.usd", "/NVIDIA/Assets/Vegetation/Trees/White_Ash.usd",
+         "/NVIDIA/Assets/Vegetation/Trees/Largetooth_Aspen.usd"]
+TREE_SPACING = 11.0      # m between street trees
+FACADES = ["tile_beige", "tile_white", "concrete_grey", "brick_brown", "curtain_glass"]
+BAY, FLOOR = 3.2, 3.4    # m: width of a window bay and height of a floor in the facade textures (4 x 4 per image)
 STOP_D, EXIT_D = 11.0, 7.5   # stop line / lane start distance from a junction centre (as in traffic_behavior.py)
 
 rng = random.Random(SEED)
@@ -75,6 +105,10 @@ CORNER = ROAD_W / 2 + SIDEWALK_W / 2      # sidewalk corner offset from node cen
 
 def node_xy(i, j):
     return (ORIGIN + i * SPACING, ORIGIN + j * SPACING)
+
+
+PALETTE = [(0.92, 0.92, 0.92), (0.08, 0.08, 0.09), (0.6, 0.62, 0.65), (0.7, 0.08, 0.08),
+           (0.1, 0.2, 0.55), (0.35, 0.35, 0.38), (0.95, 0.75, 0.05)]
 
 
 # ---------------------------------------------------------------- helpers
@@ -142,16 +176,27 @@ def make_car(stage, k, pos, yaw, edge, col, parked):
     car = xform(stage, f"/World/Traffic/Cars/car_{k:03d}", pos, yaw)
     p = car.GetPrim()
     rigid(p, 1500.0, 3)  # lock roll + pitch, free yaw
-    body = box(stage, f"{p.GetPath()}/body", (0, 0, 0.6), (4.4, 1.8, 1.0), col)
-    UsdPhysics.CollisionAPI.Apply(body.GetPrim())
-    box(stage, f"{p.GetPath()}/cabin", (-0.3, 0, 1.4), (2.4, 1.6, 0.6), tuple(c * 0.6 + 0.1 for c in col))
-    for w, (wx, wy) in enumerate([(1.4, 0.95), (1.4, -0.95), (-1.4, 0.95), (-1.4, -0.95)]):
-        cyl = UsdGeom.Cylinder.Define(stage, f"{p.GetPath()}/wheel_{w}")
-        cyl.CreateRadiusAttr(0.34)
-        cyl.CreateHeightAttr(0.25)
-        cyl.CreateAxisAttr("Y")
-        cyl.AddTranslateOp().Set(Gf.Vec3d(wx, wy, 0.34))
-        cyl.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(0.05, 0.05, 0.05)]))
+    if VEHICLES == "models":
+        # physics sees a box (cheap, and the traffic logic assumes it); the camera sees the model
+        hit = box(stage, f"{p.GetPath()}/collider", (0, 0, 0.5), (4.4, 1.8, 1.0), col)
+        UsdPhysics.CollisionAPI.Apply(hit.GetPrim())
+        hit.CreatePurposeAttr(UsdGeom.Tokens.guide)          # guide purpose: simulated, not rendered
+        model = stage.DefinePrim(f"{p.GetPath()}/model", "Xform")
+        model.GetReferences().AddReference(f"{ASSETS}/{VEHICLE_ASSET}")
+        model.GetVariantSets().GetVariantSet("paint").SetVariantSelection(PAINTS[PALETTE.index(col)])
+        model.GetVariantSets().GetVariantSet("LOD").SetVariantSelection(VEHICLE_LOD)
+        model.SetInstanceable(INSTANCEABLE)
+    else:
+        body = box(stage, f"{p.GetPath()}/body", (0, 0, 0.6), (4.4, 1.8, 1.0), col)
+        UsdPhysics.CollisionAPI.Apply(body.GetPrim())
+        box(stage, f"{p.GetPath()}/cabin", (-0.3, 0, 1.4), (2.4, 1.6, 0.6), tuple(c * 0.6 + 0.1 for c in col))
+        for w, (wx, wy) in enumerate([(1.4, 0.95), (1.4, -0.95), (-1.4, 0.95), (-1.4, -0.95)]):
+            cyl = UsdGeom.Cylinder.Define(stage, f"{p.GetPath()}/wheel_{w}")
+            cyl.CreateRadiusAttr(0.34)
+            cyl.CreateHeightAttr(0.25)
+            cyl.CreateAxisAttr("Y")
+            cyl.AddTranslateOp().Set(Gf.Vec3d(wx, wy, 0.34))
+            cyl.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(0.05, 0.05, 0.05)]))
     set_label(p, "car")
     p.CreateAttribute("traffic:edge", Sdf.ValueTypeNames.Int4).Set(Gf.Vec4i(*edge))
     # every car has a slot in the depot: cars that leave the city are parked there until one enters again
@@ -248,6 +293,271 @@ def enable_panel():
         carb.log_warn(f"[city] Traffic Data panel not enabled: {e}")
 
 
+# ---------------------------------------------------------------- scenery (SCENERY = "textured")
+def library_root():
+    """URL of NVIDIA's asset library for this Isaac Sim version, or None when it cannot be reached."""
+    try:
+        from isaacsim.storage.native import get_assets_root_path
+
+        return get_assets_root_path()
+    except Exception as e:
+        carb.log_warn(f"[city] asset library not reachable ({e!r}): plain scenery")
+        return None
+
+
+def mdl_material(stage, path, url, name, metres_per_tile):
+    """A material from the library's MDL files, projected in world space: cubes have no texture coordinates
+    and one material has to tile across prims of very different sizes."""
+    mat = UsdShade.Material.Define(stage, path)
+    sh = UsdShade.Shader.Define(stage, path + "/Shader")
+    sh.CreateImplementationSourceAttr(UsdShade.Tokens.sourceAsset)
+    sh.SetSourceAsset(Sdf.AssetPath(url), "mdl")
+    sh.SetSourceAssetSubIdentifier(name, "mdl")
+    sh.CreateInput("project_uvw", Sdf.ValueTypeNames.Bool).Set(True)
+    sh.CreateInput("world_or_object", Sdf.ValueTypeNames.Bool).Set(True)
+    sh.CreateInput("texture_scale", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(1.0 / metres_per_tile, 1.0 / metres_per_tile))
+    out = sh.CreateOutput("out", Sdf.ValueTypeNames.Token)
+    for make in (mat.CreateSurfaceOutput, mat.CreateDisplacementOutput, mat.CreateVolumeOutput):
+        make("mdl").ConnectToSource(out)
+    return mat
+
+
+def facade_material(stage, path, style):
+    """UsdPreviewSurface with the window texture of one building style (assets/textures)."""
+    mat = UsdShade.Material.Define(stage, path)
+    sh = UsdShade.Shader.Define(stage, path + "/surface")
+    sh.CreateIdAttr("UsdPreviewSurface")
+    st = UsdShade.Shader.Define(stage, path + "/st")
+    st.CreateIdAttr("UsdPrimvarReader_float2")
+    st.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+    uv = st.CreateOutput("result", Sdf.ValueTypeNames.Float2)
+    for name, suffix, space, channel, typ in (("diffuseColor", "", "sRGB", "rgb", Sdf.ValueTypeNames.Color3f),
+                                              ("roughness", "_roughness", "raw", "r", Sdf.ValueTypeNames.Float)):
+        tex = UsdShade.Shader.Define(stage, f"{path}/{name}_tex")
+        tex.CreateIdAttr("UsdUVTexture")
+        tex.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(f"{ASSETS}/textures/facade_{style}{suffix}.jpg"))
+        tex.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set(space)
+        tex.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("repeat")
+        tex.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("repeat")
+        tex.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(uv)
+        out = tex.CreateOutput(channel, Sdf.ValueTypeNames.Float3 if channel == "rgb" else Sdf.ValueTypeNames.Float)
+        sh.CreateInput(name, typ).ConnectToSource(out)
+    sh.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+    mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface")
+    return mat
+
+
+def bind(prim, material):
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
+
+
+def building(stage, path, centre, size, wall_material, roof_material):
+    """A block with four textured walls and a roof. Each wall gets a whole number of window bays and
+    floors, so no window is cut at a corner; the texture holds 4 x 4 bays and repeats."""
+    (cx, cy), (w, d, h) = centre, size
+    root = UsdGeom.Xform.Define(stage, path)
+    root.AddTranslateOp().Set(Gf.Vec3d(cx, cy, 0.0))
+    x, y = w / 2, d / 2
+    floors = max(1, round(h / FLOOR))
+    pts, uvs, normals = [], [], []
+    for (ax, ay), (bx, by), n in (((-x, -y), (x, -y), (0, -1, 0)), ((x, -y), (x, y), (1, 0, 0)),
+                                  ((x, y), (-x, y), (0, 1, 0)), ((-x, y), (-x, -y), (-1, 0, 0))):
+        bays = max(1, round(math.hypot(bx - ax, by - ay) / BAY))
+        pts += [(ax, ay, 0), (bx, by, 0), (bx, by, h), (ax, ay, h)]
+        uvs += [(0, 0), (bays / 4, 0), (bays / 4, floors / 4), (0, floors / 4)]
+        normals += [n] * 4
+    walls = UsdGeom.Mesh.Define(stage, f"{path}/walls")
+    walls.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*q) for q in pts]))
+    walls.CreateFaceVertexCountsAttr([4] * 4)
+    walls.CreateFaceVertexIndicesAttr(list(range(16)))
+    walls.CreateSubdivisionSchemeAttr("none")
+    walls.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(*q) for q in normals]))
+    walls.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+    walls.CreateExtentAttr(Vt.Vec3fArray([Gf.Vec3f(-x, -y, 0), Gf.Vec3f(x, y, h)]))
+    st = UsdGeom.PrimvarsAPI(walls).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+    st.Set(Vt.Vec2fArray([Gf.Vec2f(*q) for q in uvs]))
+    bind(walls.GetPrim(), wall_material)
+    roof = box(stage, f"{path}/roof", (0, 0, h + 0.15), (w + 0.4, d + 0.4, 0.3), (0.45, 0.45, 0.44))
+    bind(roof.GetPrim(), roof_material)
+    return root
+
+
+def plant_trees(stage, root, cctv_eyes, rng2):
+    """Street trees from three library files, drawn by flat PointInstancers.
+
+    Many library trees are themselves built from PointInstancers (one branch mesh placed 26 or 37 times
+    in the two ashes used here). Putting such a tree under another instancer, or making it an instanceable
+    reference, puts instancers inside a prototype, and omni.physx.fabric 110.4.4 fails on those: "Used
+    null prim" when the simulation starts, and Kit crashes if the extension is switched on during Play.
+    So the two levels are multiplied out here. Each species is referenced once as an ordinary prim, and
+    its own instancers are overridden with (trees of that species) x (branches of one tree) instances, in
+    stage metres. The meshes a tree has outside its instancers (the trunk, or the whole tree for a species
+    without instancers) are copied into one more flat instancer per species. The library files are in
+    centimetres; the correction is part of the instance transforms."""
+    spots = []
+    kerb = ROAD_W / 2 + 0.75
+    lo, hi = -1, GRID          # one node beyond the grid on each side: the boundary stubs
+    for i in range(GRID):
+        for along_x in (True, False):
+            for k in range(lo, hi):
+                a = ORIGIN + k * SPACING
+                first = a + 15.0 if k >= 0 else ORIGIN - 42.0
+                last = a + SPACING - 15.0 if k < GRID - 1 else ORIGIN + (GRID - 1) * SPACING + 42.0
+                c = ORIGIN + i * SPACING
+                t = first
+                while t <= last + 1e-6:
+                    for side in (-1, 1):
+                        spots.append((t, c + side * kerb) if along_x else (c + side * kerb, t))
+                    t += TREE_SPACING
+
+    def clear(p):   # keep the cameras' view of their junction open
+        for (ex, ey), (jx, jy) in cctv_eyes:
+            dx, dy = jx - ex, jy - ey
+            u = max(0.0, min(1.0, ((p[0] - ex) * dx + (p[1] - ey) * dy) / (dx * dx + dy * dy)))
+            if math.hypot(p[0] - ex - u * dx, p[1] - ey - u * dy) < 4.5:
+                return False
+        return True
+
+    spots = [p for p in spots if clear(p)]
+    # Instance arrays and copied meshes are bulky, so the trees get a layer of their own in the binary
+    # format, sublayered under the stage: the root layer stays small and readable as text.
+    layer_path = os.path.join(HERE, "city_trees.usdc").replace("\\", "/")
+    layer = Sdf.Layer.FindOrOpen(layer_path) if os.path.exists(layer_path) else None
+    if layer:
+        layer.Clear()
+    else:
+        layer = Sdf.Layer.CreateNew(layer_path)
+    stage.GetRootLayer().subLayerPaths.append(layer_path)
+    try:
+        with Usd.EditContext(stage, layer):
+            n_instances = _plant(stage, layer, root, spots, rng2)
+    except Exception:
+        stage.GetRootLayer().subLayerPaths.remove(layer_path)
+        raise
+    layer.Save()
+    return len(spots), n_instances
+
+
+def _plant(stage, layer, root, spots, rng2):
+    import numpy as np
+
+    def quat_mul(a, b):         # (w, x, y, z), arrays broadcast
+        aw, ax, ay, az = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+        bw, bx, by, bz = b[..., 0], b[..., 1], b[..., 2], b[..., 3]
+        return np.stack([aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
+                         aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw], -1)
+
+    def quat_rot(q, v):         # rotate vectors v by unit quaternions q
+        w, u = q[..., :1], q[..., 1:]
+        return v + 2.0 * np.cross(u, np.cross(u, v) + w * v)
+
+    def quath_array(q):         # numpy (n, 4) as (w, x, y, z) -> Vt.QuathArray
+        return Vt.QuathArray([Gf.Quath(float(w), float(x), float(y), float(z)) for w, x, y, z in q])
+
+    root_prim = UsdGeom.Xform.Define(stage, "/World/City/trees").GetPrim()
+    set_label(root_prim, "tree")
+    sources, heights = [], []
+    for k, rel in enumerate(TREES):
+        src = Usd.Stage.Open(root + rel)
+        to_m = UsdGeom.GetStageMetersPerUnit(src)
+        y_up = UsdGeom.GetStageUpAxis(src) == UsdGeom.Tokens.y
+        box_ = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_]).ComputeWorldBound(src.GetDefaultPrim()).ComputeAlignedRange()
+        heights.append((box_.GetMax()[1 if y_up else 2] - box_.GetMin()[1 if y_up else 2]) * to_m)
+        sources.append((src, to_m, y_up))
+
+    # every tree: species, place, turn and size (the same random draws as before the instancers were flat)
+    kind, where, turn, size = [], [], [], []
+    for x, y in spots:
+        k = rng2.randrange(len(TREES))
+        want = rng2.uniform(5.5, 8.0)                       # metres tall
+        yaw = rng2.uniform(0, 2 * math.pi)
+        kind.append(k)
+        where.append((x, y, 0.08))
+        turn.append((math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)))
+        size.append(want / max(heights[k], 0.1))
+    kind, where, turn, size = np.array(kind), np.array(where), np.array(turn), np.array(size)
+
+    n_instances = 0
+    for k, rel in enumerate(TREES):
+        src, to_m, y_up = sources[k]
+        mine = kind == k
+        if not mine.any():
+            continue
+        name = os.path.splitext(os.path.basename(rel))[0].lower()
+        top = src.GetDefaultPrim()
+        fix = np.array([math.sqrt(0.5), math.sqrt(0.5), 0.0, 0.0]) if y_up else np.array([1.0, 0.0, 0.0, 0.0])
+        q_tree = quat_mul(turn[mine], fix[None, :])         # the tree's turn, then the file's up axis
+        s_tree = size[mine] * to_m                          # the tree's size, then the file's unit
+        p_tree = where[mine]
+        lib = UsdGeom.Xform.Define(stage, f"/World/City/trees/{name}")
+        lib.GetPrim().GetReferences().AddReference(root + rel)
+        solo = []                                           # meshes of the tree that are not instanced in the file
+        for child in top.GetChildren():
+            here = lib.GetPath().AppendChild(child.GetName())
+            if child.IsA(UsdGeom.PointInstancer):
+                pi = UsdGeom.PointInstancer(child)
+                if not np.allclose(np.array(UsdGeom.Xformable(child).GetLocalTransformation()), np.eye(4), atol=1e-6):
+                    raise RuntimeError(f"{child.GetPath()} has a transform of its own")
+                idx = np.array(pi.GetProtoIndicesAttr().Get())
+                t = np.array(pi.GetPositionsAttr().Get(), dtype=np.float64)
+                q = np.array([[o.GetReal(), *o.GetImaginary()] for o in pi.GetOrientationsAttr().Get()], dtype=np.float64) \
+                    if pi.GetOrientationsAttr().Get() else np.tile([1.0, 0.0, 0.0, 0.0], (len(t), 1))
+                sc = np.array(pi.GetScalesAttr().Get(), dtype=np.float64) if pi.GetScalesAttr().Get() else np.ones((len(t), 3))
+                # (tree j) x (branch i): position, turn and size multiply out because a tree is scaled evenly
+                pos = p_tree[:, None, :] + s_tree[:, None, None] * quat_rot(q_tree[:, None, :], t[None, :, :])
+                rot = quat_mul(q_tree[:, None, :], q[None, :, :])
+                scl = s_tree[:, None, None] * sc[None, :, :]
+                over = UsdGeom.PointInstancer(stage.OverridePrim(here))
+                over.GetProtoIndicesAttr().Set(Vt.IntArray.FromNumpy(np.tile(idx, len(p_tree)).astype(np.int32)))
+                over.GetPositionsAttr().Set(Vt.Vec3fArray.FromNumpy(pos.reshape(-1, 3).astype(np.float32)))
+                over.GetOrientationsAttr().Set(quath_array(rot.reshape(-1, 4)))
+                over.GetScalesAttr().Set(Vt.Vec3fArray.FromNumpy(scl.reshape(-1, 3).astype(np.float32)))
+                reach = float(np.abs(np.array(child.GetAttribute("extent").Get() or [[0, 0, 0]])).max()) * float(s_tree.max()) + 1.0
+                over.GetExtentAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*(pos.reshape(-1, 3).min(0) - reach).tolist()),
+                                                        Gf.Vec3f(*(pos.reshape(-1, 3).max(0) + reach).tolist())]))
+                for stale in ("ids", "invisibleIds", "velocities", "angularVelocities", "accelerations"):
+                    if child.GetAttribute(stale).HasAuthoredValue():      # per-instance data of the single tree
+                        over.GetPrim().GetAttribute(stale).Block()
+                n_instances += pos.shape[0] * pos.shape[1]
+            elif child.IsA(UsdGeom.Mesh):
+                solo.append(child)
+                stage.OverridePrim(here).SetActive(False)   # drawn by the instancer below instead
+        if solo:
+            inst = UsdGeom.PointInstancer.Define(stage, f"/World/City/trees/{name}_trunks")
+            targets = []
+            for child in solo:
+                dst = inst.GetPath().AppendChild(child.GetName())
+                stage.DefinePrim(dst, "Mesh")
+                Sdf.CopySpec(src.GetRootLayer(), child.GetPath(), layer, dst)
+                mesh = UsdGeom.Mesh(stage.GetPrimAtPath(dst))
+                m = np.array(UsdGeom.Xformable(child).GetLocalTransformation())     # row vectors: p' = p M
+                if not np.allclose(m, np.eye(4), atol=1e-9):    # a prototype's own transform: bake it into the points
+                    pts = np.array(mesh.GetPointsAttr().Get(), dtype=np.float64)
+                    mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy((pts @ m[:3, :3] + m[3, :3]).astype(np.float32)))
+                    nrm = mesh.GetNormalsAttr().Get()
+                    if nrm:
+                        mesh.GetNormalsAttr().Set(Vt.Vec3fArray.FromNumpy((np.array(nrm, dtype=np.float64) @ m[:3, :3]).astype(np.float32)))
+                    pv = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("normals")
+                    if pv and pv.Get():
+                        pv.Set(Vt.Vec3fArray.FromNumpy((np.array(pv.Get(), dtype=np.float64) @ m[:3, :3]).astype(np.float32)))
+                    mesh.GetPrim().RemoveProperty("extent")
+                    UsdGeom.Xformable(mesh).ClearXformOpOrder()
+                bound = UsdShade.MaterialBindingAPI(child).GetDirectBinding().GetMaterialPath()
+                if bound:                                   # the same material, as it arrives through the reference
+                    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(
+                        UsdShade.Material(stage.GetPrimAtPath(bound.ReplacePrefix(top.GetPath(), lib.GetPath()))))
+                targets.append(dst)
+            n_solo, n_tree = len(targets), len(p_tree)
+            inst.CreatePrototypesRel().SetTargets(targets)
+            inst.CreateProtoIndicesAttr(Vt.IntArray.FromNumpy(np.tile(np.arange(n_solo, dtype=np.int32), n_tree)))
+            inst.CreatePositionsAttr(Vt.Vec3fArray.FromNumpy(np.repeat(p_tree, n_solo, 0).astype(np.float32)))
+            inst.CreateOrientationsAttr(quath_array(np.repeat(q_tree, n_solo, 0)))
+            inst.CreateScalesAttr(Vt.Vec3fArray.FromNumpy(np.repeat(np.repeat(s_tree[:, None], 3, 1), n_solo, 0).astype(np.float32)))
+            n_instances += n_solo * n_tree
+    del sources
+    return n_instances
+
+
 def attach_behavior(prim):
     """Attach traffic_behavior.py as a Python Behavior Script (Property > Add > Python Scripting)."""
     mgr = omni.kit.app.get_app().get_extension_manager()
@@ -266,6 +576,17 @@ def attach_behavior(prim):
 
 # ---------------------------------------------------------------- build
 def build():
+    global VEHICLES, VEHICLE_LOD, INSTANCEABLE, SCENERY
+    VEHICLES, VEHICLE_LOD = _knob("vehicles", VEHICLES), _knob("vehicleLod", VEHICLE_LOD)
+    SCENERY = _knob("scenery", SCENERY)
+    library = library_root() if SCENERY == "textured" else None
+    if SCENERY == "textured" and library is None:
+        SCENERY = "plain"
+    srng = random.Random(SEED + 1000)   # scenery choices have their own stream: the traffic stays the same
+    INSTANCEABLE = bool(_knob("instanceable", int(INSTANCEABLE)))
+    if VEHICLES == "models" and not os.path.exists(f"{ASSETS}/{VEHICLE_ASSET}"):
+        carb.log_warn(f"[city] {ASSETS}/{VEHICLE_ASSET} not found: using boxes")
+        VEHICLES = "boxes"
     ctx = omni.usd.get_context()
     ctx.new_stage()
     stage = ctx.get_stage()
@@ -283,6 +604,14 @@ def build():
     # lights
     dome = UsdLux.DomeLight.Define(stage, "/World/Lights/sky")
     dome.CreateIntensityAttr(900.0)
+    if SCENERY == "textured":
+        dome.CreateTextureFileAttr(Sdf.AssetPath(library + SKY))
+        dome.CreateTextureFormatAttr(UsdLux.Tokens.latlong)
+        dome.AddRotateXOp().Set(270.0)         # the sky images are Y up, this stage is Z up
+        road_mat = mdl_material(stage, "/World/Looks/road", library + ROAD_MDL[0], ROAD_MDL[1], 4.0)
+        walk_mat = mdl_material(stage, "/World/Looks/sidewalk", library + SIDEWALK_MDL[0], SIDEWALK_MDL[1], 3.0)
+        roof_mat = mdl_material(stage, "/World/Looks/roof", library + ROOF_MDL[0], ROOF_MDL[1], 4.0)
+        facades = [facade_material(stage, f"/World/Looks/facade_{f}", f) for f in FACADES]
     sun = UsdLux.DistantLight.Define(stage, "/World/Lights/sun")
     sun.CreateIntensityAttr(3500.0)
     sun.CreateAngleAttr(1.0)
@@ -293,6 +622,12 @@ def build():
     g = box(stage, "/World/City/ground", (0, 0, -0.5), (extent, extent, 1.0), (0.18, 0.18, 0.2))
     UsdPhysics.CollisionAPI.Apply(g.GetPrim())
     set_label(g.GetPrim(), "road")
+    if SCENERY == "textured":
+        bind(g.GetPrim(), road_mat)
+        # open land around the city, so the streets do not end in mid-air against the sky image
+        field = box(stage, "/World/City/field", (0, 0, -0.6), (4000.0, 4000.0, 1.0), (0.25, 0.35, 0.18))
+        bind(field.GetPrim(), mdl_material(stage, "/World/Looks/field", library + FIELD_MDL[0], FIELD_MDL[1], 6.0))
+        set_label(field.GetPrim(), "terrain")
 
     # blocks: sidewalk slab (visual) + buildings, including an outer ring of blocks
     edges = [ORIGIN - SPACING] + [ORIGIN + k * SPACING for k in range(GRID)] + [ORIGIN + GRID * SPACING]
@@ -310,6 +645,8 @@ def build():
             cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
             sw = box(stage, f"/World/City/blocks/sidewalk_{bidx}", (cx, cy, 0.04), (w, h, 0.08), (0.62, 0.62, 0.6))
             set_label(sw.GetPrim(), "sidewalk")
+            if SCENERY == "textured":
+                bind(sw.GetPrim(), walk_mat)
             # buildings inside the sidewalk ring, 2x2 lots
             ix0, ix1 = x0 + SIDEWALK_W + 1.0, x1 - SIDEWALK_W - 1.0
             iy0, iy1 = y0 + SIDEWALK_W + 1.0, y1 - SIDEWALK_W - 1.0
@@ -323,13 +660,12 @@ def build():
                     bw, bh = (bx - ax) - 2.0, (by - ay) - 2.0
                     ht = rng.uniform(8, 18) if outer else rng.uniform(12, 45)
                     shade = rng.uniform(0.45, 0.8)
-                    b = box(
-                        stage,
-                        f"/World/City/buildings/b_{bidx}_{k}",
-                        ((ax + bx) / 2, (ay + by) / 2, ht / 2),
-                        (bw, bh, ht),
-                        (shade, shade * rng.uniform(0.92, 1.0), shade * rng.uniform(0.85, 1.0)),
-                    )
+                    colour = (shade, shade * rng.uniform(0.92, 1.0), shade * rng.uniform(0.85, 1.0))
+                    centre, path = ((ax + bx) / 2, (ay + by) / 2), f"/World/City/buildings/b_{bidx}_{k}"
+                    if SCENERY == "textured":
+                        b = building(stage, path, centre, (bw, bh, ht), srng.choice(facades), roof_mat)
+                    else:
+                        b = box(stage, path, (centre[0], centre[1], ht / 2), (bw, bh, ht), colour)
                     set_label(b.GetPrim(), "building")
             bidx += 1
 
@@ -371,8 +707,7 @@ def build():
                 if 0 <= i + di < GRID and 0 <= j + dj < GRID:
                     lanes.append((i, j, i + di, j + dj))
     rng.shuffle(lanes)
-    palette = [(0.92, 0.92, 0.92), (0.08, 0.08, 0.09), (0.6, 0.62, 0.65), (0.7, 0.08, 0.08),
-               (0.1, 0.2, 0.55), (0.35, 0.35, 0.38), (0.95, 0.75, 0.05)]
+    palette = PALETTE
     for k in range(N_CARS):
         a_i, a_j, b_i, b_j = lanes[k % len(lanes)]
         ax, ay = node_xy(a_i, a_j)
@@ -444,7 +779,7 @@ def build():
         ((0, 3), "W", 22, 7.0, 12), ((4, 3), "N", 25, 9.0, 15), ((1, 4), "E", 26, 10.0, 16),
         ((3, 4), "W", 23, 8.0, 14),
     ]
-    cam_paths = []
+    cam_paths, cctv_eyes = [], []
     for k, ((i, j), side, dist, height, focal) in enumerate(cctv):
         nx, ny = node_xy(i, j)
         # camera stands on the approach arm `side` of the junction, on the kerb-side sidewalk
@@ -454,6 +789,15 @@ def build():
         path = f"/World/Cameras/cctv_{k}"
         camera(stage, path, (eye[0], eye[1], height), look, float(focal))
         cam_paths.append(path)
+        cctv_eyes.append((eye, (nx, ny)))
+    n_trees = n_tree_parts = 0
+    if SCENERY == "textured":
+        try:
+            n_trees, n_tree_parts = plant_trees(stage, library, cctv_eyes, srng)
+        except Exception as e:  # the trees are decoration: never fail the build for them
+            stage.RemovePrim("/World/City/trees")
+            n_trees = 0
+            carb.log_warn(f"[city] trees skipped: {e!r}")
 
     # traffic controller prim: parameters + the Behavior Script
     ctrl = xform(stage, "/World/Traffic")
@@ -486,8 +830,10 @@ def build():
     os.makedirs(HERE, exist_ok=True)
     stage.GetRootLayer().Export(os.path.join(HERE, "city.usda"))
     n = sum(1 for _ in stage.Traverse())
+    look = f"{VEHICLES} ({VEHICLE_LOD}, {'instanced' if INSTANCEABLE else 'not instanced'})" if VEHICLES == "models" else VEHICLES
     carb.log_warn(f"[city] built: {GRID}x{GRID} junctions, {N_CARS} cars + {N_SPARE} spare, {N_PEDS} pedestrians, "
-                  f"{n_links} detector links, data mode {DATA_MODE}, {n} prims. Press Play.")
+                  f"{n_links} detector links, data mode {DATA_MODE}, vehicles {look}, scenery {SCENERY}"
+                  f"{f' ({n_trees} trees, {n_tree_parts} instances)' if n_trees else ''}, {n} prims. Press Play.")
 
 
 build()
