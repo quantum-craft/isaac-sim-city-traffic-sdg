@@ -1,4 +1,4 @@
-"""Record the live VD feed: one cleaned frame per minute, appended to a JSON-lines file.
+"""Record the live VD feed: every new frame, cleaned, is appended to a JSON-lines file.
 
     python city/tools/record_vd.py --hours 2
 
@@ -19,7 +19,7 @@ import traffic_data as td  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=1.0)
-    ap.add_argument("--poll", type=float, default=20.0, help="seconds between polls (the feed changes once a minute)")
+    ap.add_argument("--poll", type=float, default=60.0, help="seconds between polls (a new frame appears every two minutes)")
     args = ap.parse_args()
     out_dir = os.path.join(os.path.dirname(CITY), "output", "vd_record")
     os.makedirs(out_dir, exist_ok=True)
