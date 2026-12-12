@@ -8,8 +8,9 @@ By default the traffic follows recorded vehicle-detector data from Taoyuan City
 
 ## Run
 
-1. Start Isaac Sim (`isaac-sim.bat` in the Isaac Sim folder), open **Window > Script Editor**,
-   paste this with your clone's path and press Ctrl+Enter:
+1. Start Isaac Sim (`isaac-sim.bat` in the Isaac Sim folder) and open **Window > Script Editor**.
+   Paste this line, with your clone's path, into the input area in the lower half of that window
+   (the tab named "Python 0") and press Ctrl+Enter, or click Run at the bottom left:
 
    ```python
    import runpy; runpy.run_path(r'C:\path\to\isaac-sim-city-traffic-sdg\city\build_city.py')

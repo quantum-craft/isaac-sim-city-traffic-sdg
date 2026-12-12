@@ -72,13 +72,17 @@ traffic data was added); the table is in
 Requirements: Isaac Sim 6.2 (tested with the Windows standalone build) and an NVIDIA RTX GPU.
 
 1. Clone this repository anywhere, e.g. `C:\dev\isaac-sim-city-traffic-sdg`.
-2. Start Isaac Sim (`isaac-sim.bat`), open **Window > Script Editor**, paste with your path and press **Ctrl+Enter**:
+2. Start Isaac Sim (`isaac-sim.bat`) and open **Window > Script Editor** from the menu bar. Paste the
+   line below, with your own path, into the input area in the lower half of that window (the tab
+   named "Python 0") and press **Ctrl+Enter**, or click **Run** at the bottom left of the window:
 
    ```python
    import runpy; runpy.run_path(r'C:\dev\isaac-sim-city-traffic-sdg\city\build_city.py')
    ```
 
-   The city is built, the **Traffic Data** panel opens and the viewport shows the overview camera.
+   After about 25 seconds the city is built, the **Traffic Data** panel opens and the viewport
+   shows the overview camera. Run this line again after every start of Isaac Sim; the stage is
+   generated, so nothing needs to be saved.
 3. Press **Play** (left toolbar). Cars and pedestrians move and the signals cycle. Cars enter and
    leave at the ends of the boundary roads as the recorded detector data says; the panel shows
    the readings, and the strips along the kerbs are coloured by the measured speed. Every 10
