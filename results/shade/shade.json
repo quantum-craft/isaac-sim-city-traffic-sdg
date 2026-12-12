@@ -1,0 +1,89 @@
+{
+ "walkway_cells": 61200,
+ "cell_m": 0.5,
+ "walkway_area_m2": 15300.0,
+ "grid_angle_deg": 24.7,
+ "lat": 25.00872,
+ "lon": 121.30217,
+ "image_px": 2048,
+ "rows": [
+  {
+   "date": "2026-06-21",
+   "hour": 9,
+   "sun_azimuth_deg": 82.7,
+   "sun_elevation_deg": 49.9,
+   "shade_pct_buildings": 39.1,
+   "sunlit_pixels_buildings": 327043,
+   "sidewalk_pixels_buildings": 327043,
+   "shade_pct_buildings_and_trees": 43.1,
+   "sunlit_pixels_buildings_and_trees": 295192,
+   "sidewalk_pixels_buildings_and_trees": 295192,
+   "shade_points_added_by_trees": 4.0
+  },
+  {
+   "date": "2026-06-21",
+   "hour": 12,
+   "sun_azimuth_deg": 206.8,
+   "sun_elevation_deg": 88.2,
+   "shade_pct_buildings": 0.0,
+   "sunlit_pixels_buildings": 730495,
+   "sidewalk_pixels_buildings": 730495,
+   "shade_pct_buildings_and_trees": 6.0,
+   "sunlit_pixels_buildings_and_trees": 680775,
+   "sidewalk_pixels_buildings_and_trees": 680775,
+   "shade_points_added_by_trees": 6.0
+  },
+  {
+   "date": "2026-06-21",
+   "hour": 15,
+   "sun_azimuth_deg": 277.8,
+   "sun_elevation_deg": 48.4,
+   "shade_pct_buildings": 48.5,
+   "sunlit_pixels_buildings": 281089,
+   "sidewalk_pixels_buildings": 281089,
+   "shade_pct_buildings_and_trees": 50.9,
+   "sunlit_pixels_buildings_and_trees": 253019,
+   "sidewalk_pixels_buildings_and_trees": 253019,
+   "shade_points_added_by_trees": 2.4
+  },
+  {
+   "date": "2026-12-21",
+   "hour": 9,
+   "sun_azimuth_deg": 135.7,
+   "sun_elevation_deg": 26.0,
+   "shade_pct_buildings": 71.3,
+   "sunlit_pixels_buildings": 102570,
+   "sidewalk_pixels_buildings": 102570,
+   "shade_pct_buildings_and_trees": 73.0,
+   "sunlit_pixels_buildings_and_trees": 89553,
+   "sidewalk_pixels_buildings_and_trees": 89553,
+   "shade_points_added_by_trees": 1.7
+  },
+  {
+   "date": "2026-12-21",
+   "hour": 12,
+   "sun_azimuth_deg": 182.2,
+   "sun_elevation_deg": 41.5,
+   "shade_pct_buildings": 51.9,
+   "sunlit_pixels_buildings": 235784,
+   "sidewalk_pixels_buildings": 235784,
+   "shade_pct_buildings_and_trees": 54.2,
+   "sunlit_pixels_buildings_and_trees": 209861,
+   "sidewalk_pixels_buildings_and_trees": 209861,
+   "shade_points_added_by_trees": 2.3
+  },
+  {
+   "date": "2026-12-21",
+   "hour": 15,
+   "sun_azimuth_deg": 226.9,
+   "sun_elevation_deg": 23.6,
+   "shade_pct_buildings": 71.7,
+   "sunlit_pixels_buildings": 88391,
+   "sidewalk_pixels_buildings": 88391,
+   "shade_pct_buildings_and_trees": 74.1,
+   "sunlit_pixels_buildings_and_trees": 75584,
+   "sidewalk_pixels_buildings_and_trees": 75584,
+   "shade_points_added_by_trees": 2.4
+  }
+ ]
+}
