@@ -1,0 +1,13 @@
+[package]
+version = "0.1.0"
+title = "City Twin Traffic Data"
+description = "Panel for the real traffic data bound to /World/TrafficData: detector readings, simulated demand, validation."
+category = "Simulation"
+keywords = ["traffic", "digital twin", "data binding"]
+
+[dependencies]
+"omni.ui" = {}
+"omni.usd" = {}
+
+[[python.module]]
+name = "citytwin.traffic.data"

@@ -11,8 +11,13 @@ Layout (metres, Z up, right-hand traffic like Taiwan):
   - cars and pedestrians are PhysX rigid bodies (they collide); their motion is
     computed by traffic_behavior.py on every fixed physics step
   - ten pole-mounted CCTV cameras spread over the city + one overview camera
+  - /World/TrafficData: real vehicle-detector data bound to the stage (see traffic_data.py).
+    One prim per detector link and per directed street segment; the Behavior Script writes the
+    measured values to their attributes and the traffic follows them. DATA_MODE below, or the
+    Traffic Data panel, switches between a recorded replay, the live feed and off.
 """
 
+import json
 import math
 import os
 import random
@@ -51,6 +56,16 @@ N_PEDS = 120
 SEED = 7
 CAPTURE_INTERVAL = 10.0  # simulated seconds between capture rounds
 MAX_CAPTURES = 10        # rounds -> 10 cameras x 10 rounds = 100 images
+
+# real traffic data (see traffic_data.py and city/README.md)
+DATA_MODE = "replay"     # "replay": recorded detector data, "live": the open-data feed, "off": closed 80-car network
+REPLAY_FILE = "data/replay_taoyuan_20261212_afternoon.jsonl"   # relative to this folder
+MAPPING_FILE = "data/mapping_taoyuan.json"
+FLOW_SCALE = 0.12        # simulated cars per measured passenger-car unit (one lane and short greens here)
+FRAME_SECONDS = 20.0     # replay: simulated seconds per recorded minute (60 = real time)
+N_SPARE = 80             # extra cars parked in a depot under the city, used when traffic enters
+DEPOT_Z = -30.0
+STOP_D, EXIT_D = 11.0, 7.5   # stop line / lane start distance from a junction centre (as in traffic_behavior.py)
 
 rng = random.Random(SEED)
 ORIGIN = -(GRID - 1) * SPACING / 2.0
@@ -121,6 +136,116 @@ def rigid(prim, mass, locked_rot):
     px.CreateLinearDampingAttr(0.0)
     px.CreateAngularDampingAttr(0.5)
     px.CreateSleepThresholdAttr(0.0)  # never sleep: the script drives them
+
+
+def make_car(stage, k, pos, yaw, edge, col, parked):
+    car = xform(stage, f"/World/Traffic/Cars/car_{k:03d}", pos, yaw)
+    p = car.GetPrim()
+    rigid(p, 1500.0, 3)  # lock roll + pitch, free yaw
+    body = box(stage, f"{p.GetPath()}/body", (0, 0, 0.6), (4.4, 1.8, 1.0), col)
+    UsdPhysics.CollisionAPI.Apply(body.GetPrim())
+    box(stage, f"{p.GetPath()}/cabin", (-0.3, 0, 1.4), (2.4, 1.6, 0.6), tuple(c * 0.6 + 0.1 for c in col))
+    for w, (wx, wy) in enumerate([(1.4, 0.95), (1.4, -0.95), (-1.4, 0.95), (-1.4, -0.95)]):
+        cyl = UsdGeom.Cylinder.Define(stage, f"{p.GetPath()}/wheel_{w}")
+        cyl.CreateRadiusAttr(0.34)
+        cyl.CreateHeightAttr(0.25)
+        cyl.CreateAxisAttr("Y")
+        cyl.AddTranslateOp().Set(Gf.Vec3d(wx, wy, 0.34))
+        cyl.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(0.05, 0.05, 0.05)]))
+    set_label(p, "car")
+    p.CreateAttribute("traffic:edge", Sdf.ValueTypeNames.Int4).Set(Gf.Vec4i(*edge))
+    # every car has a slot in the depot: cars that leave the city are parked there until one enters again
+    slot = (-60.0 + (k % 16) * 8.0, -20.0 + (k // 16) * 4.0, DEPOT_Z)
+    p.CreateAttribute("traffic:depot", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(*slot))
+    p.CreateAttribute("traffic:parked", Sdf.ValueTypeNames.Bool).Set(bool(parked))
+    return slot
+
+
+def build_traffic_data(stage):
+    """/World/TrafficData: configuration, one prim per detector link and one per directed street segment."""
+    path = os.path.join(HERE, MAPPING_FILE)
+    if not os.path.exists(path):
+        carb.log_warn(f"[city] no detector mapping at {path}: traffic data off")
+        return 0
+    with open(path, encoding="utf-8") as fh:
+        m = json.load(fh)
+    T = Sdf.ValueTypeNames
+    root = xform(stage, "/World/TrafficData").GetPrim()
+    for name, typ, val in [
+        ("data:mode", T.String, DATA_MODE), ("data:replayFile", T.String, REPLAY_FILE),
+        ("data:mappingFile", T.String, MAPPING_FILE), ("data:flowScale", T.Double, FLOW_SCALE),
+        ("data:frameSeconds", T.Double, FRAME_SECONDS), ("data:overlay", T.Bool, True),
+        ("data:source", T.String, m["source"]["live"]), ("data:provider", T.String, m["source"]["provider"]),
+        ("data:license", T.String, m["source"]["license"]), ("data:time", T.String, ""),
+        ("sim:activeCars", T.Int, 0), ("sim:entered", T.Int, 0), ("sim:exited", T.Int, 0),
+        ("sim:unserved", T.Int, 0), ("sim:gehPctUnder5", T.Double, -1.0),
+    ]:
+        root.CreateAttribute(name, typ).Set(val)
+
+    def geometry(ek):
+        a, b = [tuple(int(v) for v in part.split(",")) for part in ek.split(">")]
+        A, d = node_xy(*a), (b[0] - a[0], b[1] - a[1])
+        return a, b, A, d, (d[1], -d[0])  # r: the right-hand side of the direction of travel
+
+    def name(key):
+        return "e_" + key.replace(">", "_").replace(",", "_") if ">" in key else "vd_" + "".join(c if c.isalnum() else "_" for c in key)
+
+    # a thin strip along the kerb of every lane, coloured by the measured speed while playing
+    span = SPACING - EXIT_D - STOP_D
+    for ek, seg in m["segments"].items():
+        a, b, A, d, r = geometry(ek)
+        mid = EXIT_D + span / 2
+        c = (A[0] + d[0] * mid + r[0] * (ROAD_W / 2 - 0.35), A[1] + d[1] * mid + r[1] * (ROAD_W / 2 - 0.35), 0.015)
+        strip = box(stage, f"/World/TrafficData/Edges/{name(ek)}", c, (span, 0.5, 0.03) if d[0] else (0.5, span, 0.03), (0.4, 0.4, 0.4))
+        sp = strip.GetPrim()
+        set_label(sp, "road")
+        sp.CreateAttribute("flow:edge", T.Int4).Set(Gf.Vec4i(a[0], a[1], b[0], b[1]))
+        sp.CreateAttribute("flow:road", T.String).Set(seg.get("road", ""))
+        sp.CreateAttribute("flow:detectors", T.Int).Set(len(seg["direct"]))
+        for attr in ("flow:pcuPerMin", "flow:speedKmh", "flow:simVehPerMin"):
+            sp.CreateAttribute(attr, T.Double).Set(0.0)
+        sp.CreateAttribute("flow:quality", T.Int).Set(-1)
+
+    # a roadside pole per detector link, at its place along the street segment it measures
+    taken = {}
+    for key, st in m["stations"].items():
+        ek = st["edges"][0]
+        a, b, A, d, r = geometry(ek)
+        t = st["frac"] if d[0] + d[1] > 0 else 1.0 - st["frac"]
+        along = EXIT_D + t * span
+        while any(abs(along - o) < 2.5 for o in taken.get(ek, [])):
+            along += 3.0
+        taken.setdefault(ek, []).append(along)
+        side = ROAD_W / 2 + 0.7
+        pos = (A[0] + d[0] * along + r[0] * side, A[1] + d[1] * along + r[1] * side, 0.0)
+        sx = xform(stage, f"/World/TrafficData/Stations/{name(key)}", pos, math.degrees(math.atan2(d[1], d[0])))
+        sp = sx.GetPrim()
+        box(stage, f"{sp.GetPath()}/pole", (0, 0, 2.6), (0.12, 0.12, 5.2), (0.3, 0.3, 0.32))
+        box(stage, f"{sp.GetPath()}/arm", (0, 1.2, 5.1), (0.1, 2.4, 0.1), (0.3, 0.3, 0.32))
+        box(stage, f"{sp.GetPath()}/sensor", (0, 2.3, 4.95), (0.45, 0.3, 0.25), (0.85, 0.85, 0.2))
+        for attr, typ, val in [
+            ("vd:id", T.String, st["vdid"]), ("vd:linkId", T.String, st["link"]), ("vd:road", T.String, st["road"]),
+            ("vd:roadEn", T.String, st.get("road_en", "")),
+            ("vd:lon", T.Double, st["lon"]), ("vd:lat", T.Double, st["lat"]),
+            ("vd:bearing", T.Double, -1.0 if st["bearing"] is None else float(st["bearing"])),
+            ("vd:edge", T.Int4, Gf.Vec4i(a[0], a[1], b[0], b[1])), ("vd:ok", T.Bool, False), ("vd:time", T.String, ""),
+            ("vd:vehPerMin", T.Double, 0.0), ("vd:pcuPerMin", T.Double, 0.0), ("vd:speedKmh", T.Double, -1.0),
+            ("vd:occupancyPct", T.Double, -1.0),
+        ]:
+            sp.CreateAttribute(attr, typ).Set(val)
+    if DATA_MODE == "off":
+        UsdGeom.Imageable(root).MakeInvisible()
+    return len(m["stations"])
+
+
+def enable_panel():
+    """Enable the Traffic Data panel (a Kit extension in <repo>/exts)."""
+    try:
+        mgr = omni.kit.app.get_app().get_extension_manager()
+        mgr.add_path(os.path.join(os.path.dirname(HERE), "exts"))
+        mgr.set_extension_enabled_immediate("citytwin.traffic.data", True)
+    except Exception as e:
+        carb.log_warn(f"[city] Traffic Data panel not enabled: {e}")
 
 
 def attach_behavior(prim):
@@ -258,22 +383,7 @@ def build():
         along = 8.0 + frac * (SPACING - 8.0 - 12.0)  # between junction exit and stop line
         x, y = ax + dx * along + rx * LANE_OFF, ay + dy * along + ry * LANE_OFF
         yaw = math.degrees(math.atan2(dy, dx))
-        car = xform(stage, f"/World/Traffic/Cars/car_{k:03d}", (x, y, 0.0), yaw)
-        p = car.GetPrim()
-        rigid(p, 1500.0, 3)  # lock roll + pitch, free yaw
-        col = rng.choice(palette)
-        body = box(stage, f"{p.GetPath()}/body", (0, 0, 0.6), (4.4, 1.8, 1.0), col)
-        UsdPhysics.CollisionAPI.Apply(body.GetPrim())
-        box(stage, f"{p.GetPath()}/cabin", (-0.3, 0, 1.4), (2.4, 1.6, 0.6), tuple(c * 0.6 + 0.1 for c in col))
-        for w, (wx, wy) in enumerate([(1.4, 0.95), (1.4, -0.95), (-1.4, 0.95), (-1.4, -0.95)]):
-            cyl = UsdGeom.Cylinder.Define(stage, f"{p.GetPath()}/wheel_{w}")
-            cyl.CreateRadiusAttr(0.34)
-            cyl.CreateHeightAttr(0.25)
-            cyl.CreateAxisAttr("Y")
-            cyl.AddTranslateOp().Set(Gf.Vec3d(wx, wy, 0.34))
-            cyl.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(0.05, 0.05, 0.05)]))
-        set_label(p, "car")
-        p.CreateAttribute("traffic:edge", Sdf.ValueTypeNames.Int4).Set(Gf.Vec4i(a_i, a_j, b_i, b_j))
+        make_car(stage, k, (x, y, 0.0), yaw, (a_i, a_j, b_i, b_j), rng.choice(palette), False)
 
     # pedestrians: on sidewalk segments between corner points
     seg = []
@@ -314,8 +424,17 @@ def build():
         p.CreateAttribute("traffic:from", Sdf.ValueTypeNames.Int4).Set(Gf.Vec4i(*c0))
         p.CreateAttribute("traffic:to", Sdf.ValueTypeNames.Int4).Set(Gf.Vec4i(*c1))
 
+    # spare cars in a depot under the city: with data-driven demand, cars that enter at the boundary are
+    # taken from here and cars that leave are put back (below the ground, so no camera sees them)
+    depot = box(stage, "/World/City/depot", (0, 0, DEPOT_Z - 0.5), (160.0, 80.0, 1.0), (0.2, 0.2, 0.2))
+    UsdPhysics.CollisionAPI.Apply(depot.GetPrim())
+    for k in range(N_CARS, N_CARS + N_SPARE):
+        slot = (-60.0 + (k % 16) * 8.0, -20.0 + (k // 16) * 4.0, DEPOT_Z)
+        make_car(stage, k, slot, 0.0, (0, 0, 1, 0), rng.choice(palette), True)
+
     # cameras: overview + two pole-mounted CCTV views of busy junctions
     camera(stage, "/World/Cameras/overview", (-170, -150, 120), (0, 0, 0), 24.0)
+    camera(stage, "/World/Cameras/top", (0, -20, 380), (0, 0, 0), 14.0)   # whole network from above
     # 10 CCTV cameras spread over the city: on a pole above the sidewalk, looking down an
     # approach arm into a junction. (junction, approach side, distance m, height m, focal mm)
     sw = ROAD_W / 2 + SIDEWALK_W / 2  # sidewalk centre line offset from the road centre
@@ -353,7 +472,9 @@ def build():
     ]:
         cp.CreateAttribute(name, typ).Set(val)
 
+    n_links = build_traffic_data(stage)
     attach_behavior(cp)
+    enable_panel()
 
     try:
         from omni.kit.viewport.utility import get_active_viewport
@@ -365,7 +486,8 @@ def build():
     os.makedirs(HERE, exist_ok=True)
     stage.GetRootLayer().Export(os.path.join(HERE, "city.usda"))
     n = sum(1 for _ in stage.Traverse())
-    carb.log_warn(f"[city] built: {GRID}x{GRID} junctions, {N_CARS} cars, {N_PEDS} pedestrians, {n} prims. Press Play.")
+    carb.log_warn(f"[city] built: {GRID}x{GRID} junctions, {N_CARS} cars + {N_SPARE} spare, {N_PEDS} pedestrians, "
+                  f"{n_links} detector links, data mode {DATA_MODE}, {n} prims. Press Play.")
 
 
 build()

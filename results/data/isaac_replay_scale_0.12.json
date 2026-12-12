@@ -1,0 +1,106 @@
+{
+  "sim_time_s": 419.53,
+  "wall_time_s": 507.5,
+  "real_time_factor": 0.827,
+  "physics_steps": 25172,
+  "logic_ms_per_step": 2.595,
+  "cars": 34,
+  "pedestrians": 120,
+  "junctions": 25,
+  "mean_car_speed_mps": 3.53,
+  "captures_per_camera": 10,
+  "cameras": 10,
+  "images": 100,
+  "boxes_drawn": {
+    "car": 559,
+    "person": 1030
+  },
+  "contact_events": {
+    "car_car": 8,
+    "car_person": 100
+  },
+  "cars_standing_over_60s": [],
+  "logic_steps_during_capture": 0,
+  "physics_steps_held_for_capture": 29,
+  "capture_wall_s": 49.12,
+  "freeze_for_capture": "hold",
+  "rt_subframes": 8,
+  "preroll_frames": 6,
+  "render_overrides": {
+    "/rtx/post/aa/op": 4
+  },
+  "traffic_data": {
+    "mode": "replay",
+    "source": "replay_taoyuan_20261212_afternoon.jsonl",
+    "frame_time": "2026-12-12T15:31:00.000+08:00",
+    "frames_used": 21,
+    "flow_scale": 0.12,
+    "demand_driven": true,
+    "cars_on_road": 34,
+    "cars_in_depot": 126,
+    "arrivals": 226,
+    "entered": 226,
+    "exited": 272,
+    "unserved": 0,
+    "measured_mean_speed_kmh": 40.5,
+    "measured_total_pcu_per_min": 1134.6,
+    "segments_by_quality": {
+      "0": 50,
+      "1": 30,
+      "2": 0,
+      "3": 0
+    },
+    "live_errors": 0,
+    "geh": {
+      "window_s": 359.5,
+      "segments": 80,
+      "pct_under_5": 83.8,
+      "median": 2.58,
+      "measured_segments": 50,
+      "measured_pct_under_5": 86.0,
+      "measured_median": 2.68,
+      "sim_veh": 793,
+      "expected_veh": 813.6,
+      "worst": [
+        {
+          "segment": "0,2>0,1",
+          "geh": 13.7,
+          "sim": 3,
+          "expected": 16.6,
+          "quality": 0
+        },
+        {
+          "segment": "3,3>3,4",
+          "geh": 7.7,
+          "sim": 21,
+          "expected": 11.3,
+          "quality": 1
+        },
+        {
+          "segment": "1,2>0,2",
+          "geh": 7.5,
+          "sim": 14,
+          "expected": 24.4,
+          "quality": 0
+        },
+        {
+          "segment": "2,0>3,0",
+          "geh": 7.4,
+          "sim": 3,
+          "expected": 8.6,
+          "quality": 0
+        },
+        {
+          "segment": "0,2>1,2",
+          "geh": 6.9,
+          "sim": 4,
+          "expected": 9.8,
+          "quality": 0
+        }
+      ],
+      "r": 0.779,
+      "measured_r": 0.743
+    }
+  },
+  "final": true
+}

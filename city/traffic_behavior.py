@@ -11,6 +11,13 @@ Tick model, chosen to mirror CARLA synchronous mode:
     captureInterval simulated seconds it freezes the world (FREEZE_MODE), renders the CCTV
     cameras and writes RGB, 2D boxes, semantic masks and an annotated preview.
   - While playing, the viewport and cameras render with DLAA instead of DLSS (no motion trails).
+
+Real traffic data (optional, /World/TrafficData, see traffic_data.py): once a data frame
+(one minute of vehicle-detector readings) is due, the script writes it to the detector and
+street-segment prims, and the simulation follows it: cars enter at the ends of the boundary
+roads at the measured rate, turn in proportion to the measured flow downstream, cruise at the
+measured speed and leave at the boundary. Passing cars are counted per segment and compared
+with the measurement (GEH). With data:mode = off the traffic is the closed 80-car network.
 """
 
 import asyncio
@@ -33,6 +40,7 @@ H_EXIT = 7.5   # car centre lane-start distance after the junction
 V_CAR = 11.0   # m/s (~40 km/h)
 V_TURN = 5.0
 V_PED = 1.3
+PED_DT = 1.0 / 60.0  # the pedestrian logic runs on the fixed physics step
 CCTV_DEFAULT = ["/World/Cameras/cctv_0", "/World/Cameras/cctv_1"]
 RES = (1280, 720)
 GATE_RP = True    # CCTV render products only render during a capture step
@@ -57,6 +65,23 @@ PREROLL_FRAMES = 6
 # and DLAA (4) are accepted for /rtx/post/aa/op. DLSS (Performance) upscales from a low internal
 # resolution and leaves trails behind small fast cars; DLAA renders at native resolution.
 RENDER_OVERRIDES = {"/rtx/post/aa/op": 4}
+
+# ---- real traffic data
+DATA_ROOT = "/World/TrafficData"
+STUB_SPAWN = 40.0     # cars enter / leave this far outside a boundary junction (the stubs are 45 m long)
+SPAWN_CLEAR = 9.0     # a car enters only when no other car is within this distance of the entry point
+SPAWN_V = 6.0         # entry speed (m/s)
+MAX_PENDING = 5       # arrivals waiting outside one entry; more than that is counted as unserved demand
+STRAIGHT_BIAS = 2.0   # turning weights = measured flow downstream, straight on counted double (assumption)
+MIN_FLOW = 0.5        # pcu/min floor for turning weights, so no direction is impossible
+# Measured speeds are clamped to this cruise range (m/s). The upper end is 45 km/h: the stop-line and
+# car-following rules were tuned for V_CAR, and above about 14 m/s a car can no longer stop in time.
+V_DATA_MIN, V_DATA_MAX = 4.0, 12.5
+GEH_WARMUP = 60.0     # s before counting starts: the start state is random, not data
+GEH_MIN_WINDOW = 300.0  # s of counting before the panel shows a GEH figure (short windows are mostly noise)
+DEPOT_FAR = 1.0e5     # where parked cars are for the traffic logic (far away from everything)
+# strip colour by measured speed (km/h): free / slow / congested. Thresholds are this demo's choice.
+SPEED_COLORS = ((40.0, (0.15, 0.75, 0.25)), (25.0, (0.95, 0.7, 0.1)), (0.0, (0.85, 0.15, 0.1)))
 LAMP_COLORS = {"green": (0.1, 0.9, 0.2), "yellow": (0.95, 0.75, 0.05), "red": (0.9, 0.1, 0.1)}
 
 
@@ -70,10 +95,25 @@ def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
+def _speed_color(kmh, quality=0):
+    for limit, col in SPEED_COLORS:
+        if kmh >= limit:
+            break
+    if quality:  # value filled in from other detectors: washed out
+        col = tuple(0.45 * c + 0.3 for c in col)
+    return col
+
+
+def _geh(sim_per_h, measured_per_h):
+    """GEH statistic for two hourly flows; below 5 counts as a good match."""
+    tot = sim_per_h + measured_per_h
+    return math.sqrt(2.0 * (sim_per_h - measured_per_h) ** 2 / tot) if tot > 0 else 0.0
+
+
 def _knob(name, default):
     """Tuning knobs can be overridden at runtime without editing this file, e.g.
-    carb.settings.get_settings().set("/linker/traffic/freeze", False)."""
-    v = carb.settings.get_settings().get(f"/linker/traffic/{name}")
+    carb.settings.get_settings().set("/citytraffic/freezeMode", "off")."""
+    v = carb.settings.get_settings().get(f"/citytraffic/{name}")
     return type(default)(v) if v is not None else default
 
 
@@ -95,6 +135,12 @@ class TrafficBehavior(BehaviorScript):
         self._hold = False
         self._release = False
         self._held_steps = 0
+        self._cars, self._peds = [], []
+        self._data = None
+        self._demand = False
+        self._tele = []
+        self._edge_v = {}
+        self._edge_flow = {}
 
     def on_play(self):
         if self._paused and self._sub is not None:
@@ -103,6 +149,7 @@ class TrafficBehavior(BehaviorScript):
             return
         try:
             self._load_params()
+            self._init_data()
             self._init_agents()
             self._init_capture()
             self._set_fabric(USE_FABRIC)
@@ -114,8 +161,9 @@ class TrafficBehavior(BehaviorScript):
             self._held_steps = 0
             self._sub = omni.physx.get_physx_interface().subscribe_physics_step_events(self._on_physics_step)
             self._playing = True
-            self._log(f"play: {len(self._cars)} cars, {len(self._peds)} peds, {len(self._nodes)} junctions, "
-                      f"freeze={self.k_freeze} preroll={self.k_preroll} subframes={self.k_subframes}")
+            self._log(f"play: {len(self._cars)} cars ({self._n_active()} on the road), {len(self._peds)} peds, "
+                      f"{len(self._nodes)} junctions, freeze={self.k_freeze} preroll={self.k_preroll} "
+                      f"subframes={self.k_subframes}, data={self._data['mode'] if self._data else 'off'}")
         except Exception:
             self._log("on_play failed\n" + traceback.format_exc())
 
@@ -131,6 +179,7 @@ class TrafficBehavior(BehaviorScript):
         self._teardown_capture()
         self._set_fabric(False)
         self._apply_render_overrides(False)
+        self._stop_data()
         try:
             self._set_all_lamps("red")
             self._write_stats(final=True)
@@ -146,6 +195,9 @@ class TrafficBehavior(BehaviorScript):
         self._sub = None
         self._sim_view = self._cars_view = self._peds_view = None
         self._rps = []
+        src = (self._data or {}).get("source")
+        if src is not None:
+            src.stop()
 
     # ------------------------------------------------------------ setup
     def _attr(self, name):
@@ -179,6 +231,7 @@ class TrafficBehavior(BehaviorScript):
         self._contacts = set()
         self._contact_events = {"car_car": 0, "car_person": 0}
         self._contacts_hint = 0
+        self._cap_wall, self._held_total, self._steps_during_capture, self._not_ready = 0.0, 0, 0, 0
         self.k_freeze = _knob("freezeMode", FREEZE_MODE)
         self.k_preroll = _knob("preroll", PREROLL_FRAMES)
         self.k_subframes = _knob("rtSubframes", RT_SUBFRAMES)
@@ -199,10 +252,13 @@ class TrafficBehavior(BehaviorScript):
         options = []
         for dd in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             c = (b[0] + dd[0], b[1] + dd[1])
-            if self._in_grid(c) and c != a:
+            if c != a and (self._in_grid(c) or self._demand):  # with data-driven demand cars may leave the grid
                 options.append(c)
         straight = (b[0] + int(d1[0]), b[1] + int(d1[1]))
-        c = straight if straight in options and self.rng.random() < 0.5 else self.rng.choice(options)
+        if self._demand:
+            c = self.rng.choices(options, weights=[self._turn_weight(b, o, o == straight) for o in options])[0]
+        else:
+            c = straight if straight in options and self.rng.random() < 0.5 else self.rng.choice(options)
         d2 = np.array([c[0] - b[0], c[1] - b[1]], float)
         r1, r2 = np.array([d1[1], -d1[0]]), np.array([d2[1], -d2[0]])
         B = self._node_xy(b)
@@ -212,12 +268,27 @@ class TrafficBehavior(BehaviorScript):
         axis = "x" if abs(d1[0]) > 0 else "y"
         cross = d1[0] * d2[1] - d1[1] * d2[0]  # > 0: left turn (x east, y north)
         car["wps"].append({"p": p0, "kind": "stop", "node": b, "axis": axis, "turn": not np.allclose(d1, d2),
-                           "left": cross > 0.5, "d1": d1, "r1": r1})
+                           "left": cross > 0.5, "d1": d1, "r1": r1, "edge": (a, b)})
         for t in (0.25, 0.5, 0.75):
             q = (1 - t) ** 2 * p0 + 2 * (1 - t) * t * ctrl + t * t * p2
-            car["wps"].append({"p": q, "kind": "curve"})
-        car["wps"].append({"p": p2, "kind": "lane"})
+            car["wps"].append({"p": q, "kind": "curve", "edge": (b, c)})
+        car["wps"].append({"p": p2, "kind": "lane", "edge": (b, c)})
         car["edge"] = (b, c)
+        if not self._in_grid(c):  # leaving: drive to the end of the stub, where the car is taken off the road
+            car["wps"].append({"p": B + d2 * STUB_SPAWN + r2 * self.LO, "kind": "exit", "edge": (b, c)})
+            car["exiting"] = True
+
+    def _turn_weight(self, b, c, straight):
+        """Weight of continuing from junction b towards c. No turning counts are published, so the
+        measured flow downstream stands in for them."""
+        if self._in_grid(c):
+            f = max(self._edge_flow.get((b, c), MIN_FLOW), MIN_FLOW)
+        else:  # leaving the network: what the last segment in that direction carries
+            f = max(self._edge_flow.get(((2 * b[0] - c[0], 2 * b[1] - c[1]), b), MIN_FLOW), MIN_FLOW)
+        return f * (STRAIGHT_BIAS if straight else 1.0)
+
+    def _n_active(self):
+        return sum(1 for c in self._cars if not c.get("parked"))
 
     def _init_agents(self):
         stage = self.stage
@@ -227,8 +298,15 @@ class TrafficBehavior(BehaviorScript):
             e = p.GetAttribute("traffic:edge").Get()
             car = {"path": str(p.GetPath()), "edge": ((e[0], e[1]), (e[2], e[3])), "wps": [], "v": 0.0,
                    "stuck": 0.0, "ghost": 0.0}
-            self._extend_route(car)
-            self._extend_route(car)
+            car["edge0"] = car["edge"]
+            depot = p.GetAttribute("traffic:depot")
+            car["depot"] = tuple(depot.Get()) if depot else None
+            parked = p.GetAttribute("traffic:parked")
+            if parked and parked.Get():
+                car["parked"] = True  # spare car waiting in the depot under the city
+            else:
+                self._extend_route(car)
+                self._extend_route(car)
             self._cars.append(car)
         ped_root = stage.GetPrimAtPath("/World/Traffic/Peds")
         for p in sorted(ped_root.GetChildren(), key=lambda q: q.GetName()):
@@ -287,6 +365,15 @@ class TrafficBehavior(BehaviorScript):
         except Exception:
             self._fallback = True
             self._log("tensor API unavailable, using per-body PhysX/USD fallback\n" + traceback.format_exc())
+            if self._demand:  # entering and leaving cars are moved with the tensor API
+                self._demand = False
+                self._log("data-driven demand disabled (needs the tensor API); speeds and colours still follow the data")
+                for car in self._cars:
+                    if not car.get("parked"):
+                        car.update(edge=car["edge0"], wps=[])
+                        car.pop("exiting", None)
+                        self._extend_route(car)
+                        self._extend_route(car)
         return True
 
     def _create_tensor_views(self):
@@ -328,14 +415,23 @@ class TrafficBehavior(BehaviorScript):
                 # first step after a capture hold: continue from the velocities saved before it
                 car_vel, ped_vel = self._saved_vel
                 self._release = False
+            if self._demand:
+                car_tf = np.array(car_tf, dtype=np.float32, copy=True)   # entering / leaving cars are written here
+                car_vel = np.array(car_vel, dtype=np.float32, copy=True)
+                self._demand_step(car_tf, car_vel)
             new_car_vel = self._step_cars(car_tf, car_vel, ped_tf, dt)
             new_ped_vel = self._step_peds(ped_tf, ped_vel)
             if self._fallback:
                 self._write_velocities(self._cars, new_car_vel)
                 self._write_velocities(self._peds, new_ped_vel)
             else:
+                if self._tele:  # cars that entered or left this step: move the bodies
+                    self._cars_view.set_transforms(car_tf, np.array(sorted(set(self._tele)), dtype=np.int32))
+                    self._tele = []
                 self._cars_view.set_velocities(new_car_vel, np.arange(len(self._cars), dtype=np.int32))
                 self._peds_view.set_velocities(new_ped_vel, np.arange(len(self._peds), dtype=np.int32))
+            if self._data is not None and self._steps % 30 == 0:
+                self._data_tick(30 * dt)
             if self._steps == 1:
                 self._log(f"first step ok (fallback={self._fallback})")
             if self._steps % 300 == 0:
@@ -401,6 +497,11 @@ class TrafficBehavior(BehaviorScript):
         fwd = np.stack([np.cos(yaw), np.sin(yaw)], 1)
         left = np.stack([-np.sin(yaw), np.cos(yaw)], 1)
         speed = np.einsum("ij,ij->i", np.asarray(vel[:, :2], dtype=np.float64), fwd)
+        parked = np.array([bool(c.get("parked")) for c in self._cars])
+        if parked.any():  # spare cars are in the depot: keep them out of everybody's way
+            pos[parked, 0] = DEPOT_FAR + 50.0 * np.arange(n)[parked]
+            pos[parked, 1] = DEPOT_FAR
+            speed[parked] = 0.0
 
         # obstacles ahead (cars + pedestrians) in each car's lane corridor
         ped_xy = np.asarray(ped_tf[:, :2], dtype=np.float64)
@@ -419,14 +520,20 @@ class TrafficBehavior(BehaviorScript):
         out = np.zeros((n, 6), dtype=np.float32)
         out[:, 2] = vel[:, 2]
         for k, car in enumerate(self._cars):
-            while len(car["wps"]) < 8:
+            if parked[k]:
+                continue
+            while len(car["wps"]) < 8 and not car.get("exiting"):
                 self._extend_route(car)
             wp = car["wps"][0]
             to = wp["p"] - pos[k]
             dist = float(np.hypot(*to))
-            v_des = V_CAR
+            v_des = self._edge_v.get(wp.get("edge"), V_CAR)  # measured speed of this street segment, if any
             held = False
-            if wp["kind"] == "stop":
+            if wp["kind"] == "exit":
+                if dist < 3.0:
+                    self._park(k, car, tf, out)
+                    continue
+            elif wp["kind"] == "stop":
                 state = _signal(self._phase(wp["node"]), wp["axis"])
                 if state == "red" or (state == "yellow" and dist > 6.0):
                     v_des = min(v_des, max(0.0, (dist - 0.3) * 0.8))
@@ -439,6 +546,8 @@ class TrafficBehavior(BehaviorScript):
                     if wp["turn"] and dist < 15.0:
                         v_des = min(v_des, V_TURN + dist * 0.4)
                     if dist < 2.5:
+                        if self._data is not None:
+                            self._count_passage(wp["edge"])
                         car["wps"].pop(0)
                         continue_wp = car["wps"][0]
                         to = continue_wp["p"] - pos[k]
@@ -461,6 +570,11 @@ class TrafficBehavior(BehaviorScript):
             v = car["v"]
             v += float(np.clip(v_des - v, -6.0 * dt, 3.0 * dt))
             car["v"] = max(0.0, v)
+            if car["v"] < 0.2:  # how long this car has been standing, for the stats
+                car["still"] = car.get("still", 0.0) + dt
+                car["xy"] = (round(float(pos[k, 0]), 1), round(float(pos[k, 1]), 1), wp["kind"], bool(held))
+            else:
+                car["still"] = 0.0
             # deadlock breaker: stopped for 12 s while not at a red light
             if car["v"] < 0.2 and not held and self._in_junction(pos[k]):
                 car["stuck"] += dt
@@ -470,8 +584,298 @@ class TrafficBehavior(BehaviorScript):
                 car["stuck"] = 0.0
             out[k, 0:2] = fwd[k] * car["v"]
             out[k, 5] = float(np.clip(2.5 * err, -1.2, 1.2)) * min(1.0, car["v"] / 2.0 + 0.2)
-        self._last_speed = float(np.mean(np.maximum(speed, 0.0)))
+        self._last_speed = float(np.mean(np.maximum(speed[~parked], 0.0))) if not parked.all() else 0.0
         return out
+
+    # ------------------------------------------------------------ real traffic data
+    def _script_dir(self):
+        f = globals().get("__file__")
+        if not f:
+            f = self.prim.GetAttribute("omni:scripting:scripts").Get()[0].path
+        return os.path.dirname(os.path.abspath(f))
+
+    def _init_data(self):
+        """Read /World/TrafficData and open the data source. Any failure leaves the traffic in the closed
+        network mode (data off) and is written to the log."""
+        self._cars, self._peds = [], []
+        self._data, self._demand, self._tele = None, False, []
+        self._edge_v, self._edge_flow = {}, {}
+        root = self.stage.GetPrimAtPath(DATA_ROOT)
+        if not root:
+            return
+        get = lambda name, default: (lambda v: default if v is None else v)(root.GetAttribute(f"data:{name}").Get())
+        mode = str(_knob("dataMode", str(get("mode", "off"))))
+        try:
+            from pxr import UsdGeom
+
+            vis = UsdGeom.Imageable(root)
+            vis.MakeVisible() if mode != "off" and get("overlay", True) else vis.MakeInvisible()
+        except Exception:
+            pass
+        try:  # what the panel shows until the first data frame
+            with Sdf.ChangeBlock():
+                root.GetAttribute("data:time").Set("off" if mode == "off" else "")
+                for name in ("sim:activeCars", "sim:entered", "sim:exited", "sim:unserved"):
+                    root.GetAttribute(name).Set(0)
+                root.GetAttribute("sim:gehPctUnder5").Set(-1.0)
+        except Exception:
+            pass
+        if mode == "off":
+            return
+        try:
+            import importlib.util
+
+            here = self._script_dir()
+            spec = importlib.util.spec_from_file_location("citytwin_traffic_data", os.path.join(here, "traffic_data.py"))
+            td = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(td)
+            full = lambda rel: rel if os.path.isabs(rel) else os.path.join(here, rel)
+            with open(full(str(get("mappingFile", "data/mapping_taoyuan.json"))), encoding="utf-8") as fh:
+                mapping = json.load(fh)
+            if int(mapping["grid"]) != self.G:
+                raise ValueError(f"mapping is for a {mapping['grid']}x{mapping['grid']} grid, the city is {self.G}x{self.G}")
+            if mode == "live":
+                source = td.LiveSource()
+            else:
+                source = td.ReplaySource(full(str(get("replayFile", ""))), float(_knob("frameSeconds", float(get("frameSeconds", 60.0)))))
+            self._setup_data(td, mapping, source, mode, float(_knob("flowScale", float(get("flowScale", 0.3)))))
+            self._data["root"] = root
+            self._data["stations"] = {}
+            for key in mapping["stations"]:
+                prim = self.stage.GetPrimAtPath(f"{DATA_ROOT}/Stations/{td.prim_name(key)}")
+                if prim:
+                    self._data["stations"][key] = prim
+            self._data["strips"] = {}
+            for ek in mapping["segments"]:
+                prim = self.stage.GetPrimAtPath(f"{DATA_ROOT}/Edges/{td.prim_name(ek)}")
+                if prim:
+                    self._data["strips"][ek] = prim
+            source.start()
+            self._data_tick(0.0)
+            self._log(f"data: mode={mode}, {len(self._data['stations'])} detector links, flowScale={self._data['scale']}, "
+                      f"source={getattr(source, 'path', getattr(source, 'url', ''))}")
+        except Exception:
+            self._data, self._demand = None, False
+            self._edge_v, self._edge_flow = {}, {}
+            self._log("traffic data unavailable, running the closed network\n" + traceback.format_exc())
+
+    def _setup_data(self, td, mapping, source, mode, scale, demand=True):
+        """Pure-logic part of the data mode (no USD), also used by the offline test."""
+        G = self.G
+        self._data = {"td": td, "mapping": mapping, "source": source, "mode": mode, "scale": float(scale),
+                      "frame": None, "time": "", "edges": {}, "t0": self._t + GEH_WARMUP,
+                      "count": {}, "expect": {}, "frame_count": {}, "entered": 0, "exited": 0, "arrivals": 0,
+                      "unserved": 0, "stations": {}, "strips": {}, "root": None, "frames_seen": 0}
+        self._drng = random.Random(self.rng.getrandbits(32))   # arrivals have their own stream
+        self._demand = bool(demand)
+        self._entries = []
+        for i in range(G):
+            for j in range(G):
+                for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    a = (i - d[0], j - d[1])
+                    if not self._in_grid(a):  # (i, j) is on the boundary and d points into the city
+                        B, dv = self._node_xy((i, j)), np.array(d, float)
+                        p = B - dv * STUB_SPAWN + np.array([d[1], -d[0]], float) * self.LO
+                        self._entries.append({"a": a, "b": (i, j), "first": ((i, j), (i + d[0], j + d[1])), "p": p, "d": dv,
+                                              "yaw": math.atan2(d[1], d[0]), "rate": 0.0, "next": math.inf, "pending": 0})
+
+    def _apply_frame(self, seq, when, readings):
+        """A new data frame: per-segment flow and speed for the logic, values and colours for the prims."""
+        d = self._data
+        td = d["td"]
+        edges = td.edge_readings(readings, d["mapping"])
+        d["frame"], d["time"], d["edges"] = seq, when or "", edges
+        d["frames_seen"] += 1
+        self._edge_flow, self._edge_v = {}, {}
+        for ek, e in edges.items():
+            a, b = td.parse_edge(ek)
+            self._edge_flow[(a, b)] = e["pcu"]
+            self._edge_v[(a, b)] = min(V_DATA_MAX, max(V_DATA_MIN, e["speed"] / 3.6))
+        for en in self._entries:  # the stubs take the values of the first / last segment of their road
+            b, c = en["first"]
+            self._edge_v[(en["a"], b)] = self._edge_v.get((b, c), V_CAR)
+            self._edge_v[(b, en["a"])] = self._edge_v.get((c, b), V_CAR)
+            self._set_entry_rate(en)
+        # simulated flow of the frame that just ended, per segment
+        sim = {}
+        now = dict(d["count"])
+        span = self._t - d.get("frame_t", self._t)
+        if span > 0:
+            for key, n in now.items():
+                sim[key] = (n - d["frame_count"].get(key, 0)) * 60.0 / span
+        d["frame_count"], d["frame_t"] = now, self._t
+        if not d["stations"] and not d["strips"]:
+            return
+        with Sdf.ChangeBlock():
+            for key, prim in d["stations"].items():
+                r = readings.get(key)
+                ok = bool(r and r[td.OK])
+                prim.GetAttribute("vd:ok").Set(ok)
+                prim.GetAttribute("vd:time").Set(d["time"])
+                if ok:
+                    prim.GetAttribute("vd:vehPerMin").Set(float(r[td.VEH]))
+                    prim.GetAttribute("vd:pcuPerMin").Set(float(r[td.PCU_MIN]))
+                    prim.GetAttribute("vd:speedKmh").Set(float(r[td.SPEED] if r[td.SPEED] is not None else -1.0))
+                    prim.GetAttribute("vd:occupancyPct").Set(float(r[td.OCC] if r[td.OCC] is not None else -1.0))
+            for ek, prim in d["strips"].items():
+                e = edges[ek]
+                prim.GetAttribute("flow:pcuPerMin").Set(float(e["pcu"]))
+                prim.GetAttribute("flow:speedKmh").Set(float(e["speed"]))
+                prim.GetAttribute("flow:quality").Set(int(e["q"]))
+                prim.GetAttribute("flow:simVehPerMin").Set(float(sim.get(td.parse_edge(ek), 0.0)))
+                prim.GetAttribute("primvars:displayColor").Set(Vt.Vec3fArray([Gf.Vec3f(*_speed_color(e["speed"], e["q"]))]))
+
+    def _set_entry_rate(self, en):
+        rate = self._edge_flow.get(en["first"], 0.0) * self._data["scale"] / 60.0   # vehicles per second
+        if rate != en["rate"]:
+            en["rate"] = rate
+            en["next"] = self._t + self._drng.expovariate(rate) if rate > 0 else math.inf
+
+    def _data_tick(self, span):
+        """Twice a simulated second: pick up a new data frame, integrate the expected counts, publish status."""
+        d = self._data
+        if d["root"] is not None:
+            v = d["root"].GetAttribute("data:flowScale").Get()
+            v = float(_knob("flowScale", float(v))) if v is not None else d["scale"]
+            if v != d["scale"]:  # the panel changed the scale while playing
+                d["scale"] = v
+                for en in self._entries:
+                    self._set_entry_rate(en)
+        fr = d["source"].frame_at(self._t)
+        if fr is not None and fr[0] != d["frame"]:
+            self._apply_frame(*fr)
+        if self._t >= d["t0"] and span > 0:
+            k = d["scale"] * span / 60.0
+            for edge, flow in self._edge_flow.items():
+                d["expect"][edge] = d["expect"].get(edge, 0.0) + flow * k
+        if d["root"] is not None and self._steps % 60 == 0:
+            g = self._geh_summary()
+            root = d["root"]
+            with Sdf.ChangeBlock():
+                root.GetAttribute("data:time").Set(d["time"])
+                root.GetAttribute("sim:activeCars").Set(self._n_active())
+                root.GetAttribute("sim:entered").Set(d["entered"])
+                root.GetAttribute("sim:exited").Set(d["exited"])
+                root.GetAttribute("sim:unserved").Set(d["unserved"])
+                root.GetAttribute("sim:gehPctUnder5").Set(
+                    float(g["pct_under_5"]) if g["segments"] and g["window_s"] >= GEH_MIN_WINDOW else -1.0)
+
+    def _demand_step(self, tf, vel):
+        """Cars enter at the ends of the boundary stubs at the measured rate (Poisson arrivals)."""
+        d = self._data
+        xy = None
+        for en in self._entries:
+            while self._t >= en["next"]:
+                en["next"] += self._drng.expovariate(en["rate"])
+                en["pending"] += 1
+                d["arrivals"] += 1
+            if en["pending"] > MAX_PENDING:
+                d["unserved"] += en["pending"] - MAX_PENDING
+                en["pending"] = MAX_PENDING
+            if not en["pending"]:
+                continue
+            if xy is None:
+                on = [k for k, c in enumerate(self._cars) if not c.get("parked")]
+                xy = np.asarray(tf[on, :2], dtype=np.float64) if on else np.zeros((0, 2))
+            if len(xy) and float(np.hypot(xy[:, 0] - en["p"][0], xy[:, 1] - en["p"][1]).min()) < SPAWN_CLEAR:
+                continue  # the entry is occupied: the arrival waits outside
+            k = next((i for i, c in enumerate(self._cars) if c.get("parked")), None)
+            if k is None:  # no spare car left
+                d["unserved"] += en["pending"]
+                en["pending"] = 0
+                continue
+            car = self._cars[k]
+            car.update(parked=False, edge=(en["a"], en["b"]), wps=[], v=SPAWN_V, stuck=0.0, ghost=0.0)
+            car.pop("exiting", None)
+            self._extend_route(car)
+            self._extend_route(car)
+            tf[k, 0:3] = (en["p"][0], en["p"][1], 0.0)
+            tf[k, 3:7] = (0.0, 0.0, math.sin(en["yaw"] / 2), math.cos(en["yaw"] / 2))
+            vel[k, :] = 0.0
+            vel[k, 0:2] = en["d"] * SPAWN_V
+            self._tele.append(k)
+            en["pending"] -= 1
+            d["entered"] += 1
+            xy = np.concatenate([xy, en["p"][None, :]], 0)
+
+    def _park(self, k, car, tf, out):
+        """A car reached the end of an exit stub: take it off the road and put it in the depot."""
+        car.update(parked=True, wps=[], v=0.0, stuck=0.0, ghost=0.0)
+        car.pop("exiting", None)
+        home = car.get("depot") or (0.0, 0.0, -30.0)
+        tf[k, 0:3] = home
+        tf[k, 3:7] = (0.0, 0.0, 0.0, 1.0)
+        out[k, :] = 0.0
+        self._tele.append(k)
+        if self._data is not None:
+            self._data["exited"] += 1
+
+    def _count_passage(self, edge):
+        d = self._data
+        if self._t >= d["t0"]:
+            d["count"][edge] = d["count"].get(edge, 0) + 1
+
+    def _geh_summary(self):
+        """Simulated against measured flow per street segment since the end of the warm-up.
+
+        Measured = detector flow in pcu/min x flowScale, integrated over the same window. Only segments
+        with their own working detector in the current frame count as measured; the rest is reported
+        separately because their target value is itself an estimate.
+        """
+        d = self._data
+        window = self._t - d["t0"]
+        out = {"window_s": round(max(0.0, window), 1), "segments": 0, "pct_under_5": None, "median": None,
+               "measured_segments": 0, "measured_pct_under_5": None, "measured_median": None,
+               "sim_veh": 0, "expected_veh": 0.0, "worst": []}
+        if window <= 0 or not d["edges"]:
+            return out
+        td, per_h = d["td"], 3600.0 / window
+        rows = []
+        for ek, e in d["edges"].items():
+            edge = td.parse_edge(ek)
+            n, x = d["count"].get(edge, 0), d["expect"].get(edge, 0.0)
+            rows.append((_geh(n * per_h, x * per_h), ek, n, x, e["q"]))
+        for name, sel in (("", rows), ("measured_", [r for r in rows if r[4] == 0])):
+            if sel:
+                g = sorted(r[0] for r in sel)
+                out[name + "segments"] = len(sel)
+                out[name + "pct_under_5"] = round(100.0 * sum(v < 5.0 for v in g) / len(g), 1)
+                out[name + "median"] = round(g[len(g) // 2], 2)
+                n, x = np.array([r[2] for r in sel], float), np.array([r[3] for r in sel], float)
+                if len(sel) > 2 and n.std() > 0 and x.std() > 0:
+                    out[name + "r"] = round(float(np.corrcoef(n, x)[0, 1]), 3)
+        out["sim_veh"] = int(sum(r[2] for r in rows))
+        out["expected_veh"] = round(sum(r[3] for r in rows), 1)
+        out["worst"] = [{"segment": r[1], "geh": round(r[0], 1), "sim": r[2], "expected": round(r[3], 1), "quality": r[4]}
+                        for r in sorted(rows, reverse=True)[:5]]
+        return out
+
+    def _data_stats(self):
+        d = self._data
+        if d is None:
+            return {"mode": "off"}
+        src = d["source"]
+        speeds = [e["speed"] for e in d["edges"].values()]
+        flows = [e["pcu"] for e in d["edges"].values()]
+        return {
+            "mode": d["mode"], "source": os.path.basename(src.path) if hasattr(src, "path") else getattr(src, "url", ""),
+            "frame_time": d["time"], "frames_used": d["frames_seen"], "flow_scale": d["scale"],
+            "demand_driven": self._demand, "cars_on_road": self._n_active(), "cars_in_depot": len(self._cars) - self._n_active(),
+            "arrivals": d["arrivals"], "entered": d["entered"], "exited": d["exited"], "unserved": d["unserved"],
+            "measured_mean_speed_kmh": round(sum(speeds) / len(speeds), 1) if speeds else None,
+            "measured_total_pcu_per_min": round(sum(flows), 1) if flows else None,
+            "segments_by_quality": {str(q): sum(1 for e in d["edges"].values() if e["q"] == q) for q in range(4)},
+            "live_errors": getattr(src, "errors", 0),
+            "geh": self._geh_summary(),
+        }
+
+    def _stop_data(self):
+        d = self._data
+        if d is not None:
+            try:
+                d["source"].stop()
+            except Exception:
+                pass
 
     def _nearest_line_dist(self, v):
         g = np.clip(np.round((v - self.O) / self.S), 0, self.G - 1)
@@ -508,6 +912,8 @@ class TrafficBehavior(BehaviorScript):
                 wj = self._cars[j]["wps"][0]
                 if wj["kind"] == "stop" and wj.get("left") and wj["node"] == wp["node"] and speed[j] < 1.0:
                     continue  # opposing left turns pass each other
+                if speed[j] < 1.0 and along[j] > H_STOP + 4.0:
+                    continue  # standing in a queue behind its leader: it cannot reach the junction yet
                 return True
         return False
 
@@ -539,7 +945,22 @@ class TrafficBehavior(BehaviorScript):
                     ped["waiting"] = False
                 else:
                     continue  # wait at the kerb
-            out[k, 0:2] = to / dist * ped["v"]
+            step = to / dist
+            # A pedestrian walking into a standing car is held by PhysX while the car waits for the
+            # pedestrian in front of it: neither would ever move. After a second of making no progress
+            # the pedestrian walks around the obstacle, alternating sides.
+            if ped.get("dodge", 0.0) > 0.0:
+                ped["dodge"] -= PED_DT
+                side = ped["dodge_side"]
+                step = 0.35 * step + 0.94 * np.array([-step[1] * side, step[0] * side])
+            elif float(np.hypot(vel[k, 0], vel[k, 1])) < 0.25 * ped["v"]:
+                ped["blocked"] = ped.get("blocked", 0.0) + PED_DT
+                if ped["blocked"] > 1.0:
+                    ped["blocked"], ped["dodge"] = 0.0, 1.5
+                    ped["dodge_side"] = -ped.get("dodge_side", -1.0)
+            else:
+                ped["blocked"] = 0.0
+            out[k, 0:2] = step * ped["v"]
         return out
 
     # ------------------------------------------------------------ signals
@@ -758,7 +1179,7 @@ class TrafficBehavior(BehaviorScript):
             "real_time_factor": round(self._t / wall, 3) if wall > 0 else None,
             "physics_steps": self._steps,
             "logic_ms_per_step": round(self._logic_ms / max(1, self._steps), 3),
-            "cars": len(self._cars),
+            "cars": self._n_active(),
             "pedestrians": len(self._peds),
             "junctions": len(self._nodes),
             "mean_car_speed_mps": round(getattr(self, "_last_speed", 0.0), 2),
@@ -767,6 +1188,8 @@ class TrafficBehavior(BehaviorScript):
             "images": self._n_cap * len(self.cams),
             "boxes_drawn": self._cap_counts,
             "contact_events": self._contact_events,
+            "cars_standing_over_60s": [list(c["xy"]) + [round(c["still"])] for c in self._cars
+                                       if not c.get("parked") and c.get("still", 0.0) > 60.0][:20],
             "logic_steps_during_capture": getattr(self, "_steps_during_capture", 0),
             "physics_steps_held_for_capture": getattr(self, "_held_total", 0),
             "capture_wall_s": round(getattr(self, "_cap_wall", 0.0), 2),
@@ -774,6 +1197,7 @@ class TrafficBehavior(BehaviorScript):
             "rt_subframes": self.k_subframes,
             "preroll_frames": self.k_preroll,
             "render_overrides": RENDER_OVERRIDES,
+            "traffic_data": self._data_stats(),
             "final": final,
         }
         with open(os.path.join(self.out_dir, "stats.json"), "w", encoding="utf-8") as fh:

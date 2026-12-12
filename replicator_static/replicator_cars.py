@@ -41,8 +41,8 @@ SEED = 42
 
 
 def _log(msg):
-    carb.log_warn(f"[linker_sdg] {msg}")
-    print(f"[linker_sdg] {msg}")
+    carb.log_warn(f"[sdg] {msg}")
+    print(f"[sdg] {msg}")
 
 
 def _set_matrix(prim, mat):

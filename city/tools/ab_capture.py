@@ -48,7 +48,7 @@ async def main():
     get_active_viewport().camera_path = "/World/Cameras/overview"
     for name, knobs in CONFIGS:
         for k, v in knobs.items():
-            s.set(f"/linker/traffic/{k}", v)
+            s.set(f"/citytraffic/{k}", v)
         await run_once(app, tl)
         dst = os.path.join(AB, name)
         os.makedirs(dst, exist_ok=True)
@@ -58,7 +58,7 @@ async def main():
                 shutil.copy2(src, os.path.join(dst, f))
         print("ab done:", name)
     for k in ("freeze", "freezeMode", "preroll", "rtSubframes"):
-        s.destroy_item(f"/linker/traffic/{k}")
+        s.destroy_item(f"/citytraffic/{k}")
     print("ab all done")
 
 

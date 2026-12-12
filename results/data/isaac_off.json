@@ -1,0 +1,177 @@
+{
+  "sim_time_s": 419.52,
+  "wall_time_s": 473.68,
+  "real_time_factor": 0.886,
+  "physics_steps": 25171,
+  "logic_ms_per_step": 3.167,
+  "cars": 80,
+  "pedestrians": 120,
+  "junctions": 25,
+  "mean_car_speed_mps": 0.17,
+  "captures_per_camera": 10,
+  "cameras": 10,
+  "images": 100,
+  "boxes_drawn": {
+    "car": 660,
+    "person": 1017
+  },
+  "contact_events": {
+    "car_car": 28,
+    "car_person": 482
+  },
+  "cars_standing_over_60s": [
+    [
+      -112.4,
+      96.5,
+      "stop",
+      false,
+      274
+    ],
+    [
+      -8.5,
+      112.0,
+      "stop",
+      false,
+      70
+    ],
+    [
+      -41.7,
+      111.9,
+      "stop",
+      true,
+      181
+    ],
+    [
+      -34.6,
+      111.9,
+      "stop",
+      true,
+      160
+    ],
+    [
+      20.6,
+      111.9,
+      "stop",
+      false,
+      72
+    ],
+    [
+      -108.1,
+      69.5,
+      "stop",
+      false,
+      256
+    ],
+    [
+      -108.1,
+      -27.4,
+      "stop",
+      false,
+      91
+    ],
+    [
+      -96.7,
+      111.9,
+      "stop",
+      true,
+      253
+    ],
+    [
+      34.7,
+      111.9,
+      "stop",
+      false,
+      70
+    ],
+    [
+      -68.4,
+      56.9,
+      "stop",
+      false,
+      157
+    ],
+    [
+      -75.5,
+      111.9,
+      "stop",
+      true,
+      226
+    ],
+    [
+      13.5,
+      111.9,
+      "stop",
+      true,
+      74
+    ],
+    [
+      -108.5,
+      -20.3,
+      "stop",
+      false,
+      97
+    ],
+    [
+      -108.1,
+      76.5,
+      "stop",
+      false,
+      280
+    ],
+    [
+      -111.7,
+      100.9,
+      "stop",
+      false,
+      255
+    ],
+    [
+      -53.5,
+      89.7,
+      "stop",
+      true,
+      120
+    ],
+    [
+      -111.8,
+      105.3,
+      "lane",
+      false,
+      252
+    ],
+    [
+      -108.1,
+      -13.3,
+      "stop",
+      true,
+      101
+    ],
+    [
+      1.9,
+      89.6,
+      "stop",
+      true,
+      82
+    ],
+    [
+      -108.1,
+      97.8,
+      "stop",
+      true,
+      297
+    ]
+  ],
+  "logic_steps_during_capture": 0,
+  "physics_steps_held_for_capture": 59,
+  "capture_wall_s": 96.13,
+  "freeze_for_capture": "hold",
+  "rt_subframes": 8,
+  "preroll_frames": 6,
+  "render_overrides": {
+    "/rtx/post/aa/op": 4
+  },
+  "traffic_data": {
+    "mode": "off"
+  },
+  "final": true
+}
