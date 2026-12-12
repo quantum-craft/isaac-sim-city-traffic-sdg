@@ -1,0 +1,4 @@
+output/
+city/city.usda
+__pycache__/
+*.pyc

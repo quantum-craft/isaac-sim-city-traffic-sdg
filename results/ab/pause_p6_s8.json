@@ -1,0 +1,31 @@
+{
+  "sim_time_s": 120.02,
+  "wall_time_s": 171.37,
+  "real_time_factor": 0.7,
+  "physics_steps": 7201,
+  "logic_ms_per_step": 2.36,
+  "cars": 80,
+  "pedestrians": 120,
+  "junctions": 25,
+  "mean_car_speed_mps": 2.17,
+  "captures_per_camera": 10,
+  "cameras": 10,
+  "images": 100,
+  "boxes_drawn": {
+    "car": 674,
+    "person": 926
+  },
+  "contact_events": {
+    "car_car": 4,
+    "car_person": 18
+  },
+  "physics_steps_during_capture": 0,
+  "capture_wall_s": 47.48,
+  "freeze_for_capture": true,
+  "rt_subframes": 8,
+  "preroll_frames": 6,
+  "render_overrides": {
+    "/rtx/post/aa/op": 4
+  },
+  "final": true
+}
