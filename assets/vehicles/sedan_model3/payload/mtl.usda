@@ -1,0 +1,326 @@
+#usda 1.0
+(
+    defaultPrim = "sedan_model3"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "sedan_model3"
+{
+    def Scope "Looks"
+    {
+        def Material "Body"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/Body/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </sedan_model3/Looks/Body/diffuseColor_tex.outputs:rgb>
+                float inputs:metallic.connect = </sedan_model3/Looks/Body/metallic_tex.outputs:r>
+                normal3f inputs:normal.connect = </sedan_model3/Looks/Body/normal_tex.outputs:rgb>
+                float inputs:occlusion.connect = </sedan_model3/Looks/Body/occlusion_tex.outputs:r>
+                float inputs:roughness.connect = </sedan_model3/Looks/Body/roughness_tex.outputs:r>
+                token outputs:surface
+            }
+
+            def Shader "st"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                token inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/bodywork_base_color.jpg@
+                float4 inputs:scale = (1, 1, 1, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </sedan_model3/Looks/Body/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "metallic_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/bodywork_metallic.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Body/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+
+            def Shader "roughness_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/bodywork_roughness.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Body/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+
+            def Shader "normal_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @../textures/bodywork_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Body/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "occlusion_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/bodywork_occlusion.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Body/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+        }
+
+        def Material "BodyFlat"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/BodyFlat/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.9, 0.9, 0.88)
+                float inputs:metallic = 0.7
+                float inputs:roughness = 0.25
+                token outputs:surface
+            }
+        }
+
+        def Material "Details"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/Details/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </sedan_model3/Looks/Details/diffuseColor_tex.outputs:rgb>
+                float inputs:metallic.connect = </sedan_model3/Looks/Details/metallic_tex.outputs:r>
+                normal3f inputs:normal.connect = </sedan_model3/Looks/Details/normal_tex.outputs:rgb>
+                float inputs:occlusion.connect = </sedan_model3/Looks/Details/occlusion_tex.outputs:r>
+                float inputs:roughness.connect = </sedan_model3/Looks/Details/roughness_tex.outputs:r>
+                token outputs:surface
+            }
+
+            def Shader "st"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                token inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/details_base_color.jpg@
+                float4 inputs:scale = (1, 1, 1, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </sedan_model3/Looks/Details/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "metallic_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/details_metallic.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Details/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+
+            def Shader "roughness_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/details_roughness.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Details/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+
+            def Shader "normal_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @../textures/details_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Details/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "occlusion_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/details_occlusion.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Details/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+        }
+
+        def Material "DetailsFlat"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/DetailsFlat/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.06, 0.06, 0.065)
+                float inputs:metallic = 0.1
+                float inputs:roughness = 0.6
+                token outputs:surface
+            }
+        }
+
+        def Material "Wheel"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/Wheel/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </sedan_model3/Looks/Wheel/diffuseColor_tex.outputs:rgb>
+                float inputs:metallic.connect = </sedan_model3/Looks/Wheel/metallic_tex.outputs:r>
+                normal3f inputs:normal.connect = </sedan_model3/Looks/Wheel/normal_tex.outputs:rgb>
+                float inputs:occlusion.connect = </sedan_model3/Looks/Wheel/occlusion_tex.outputs:r>
+                float inputs:roughness.connect = </sedan_model3/Looks/Wheel/roughness_tex.outputs:r>
+                token outputs:surface
+            }
+
+            def Shader "st"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                token inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "diffuseColor_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/wheels_base_color.jpg@
+                float4 inputs:scale = (1, 1, 1, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </sedan_model3/Looks/Wheel/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "metallic_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/wheels_metallic.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Wheel/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+
+            def Shader "roughness_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/wheels_roughness.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Wheel/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+
+            def Shader "normal_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (-1, -1, -1, 0)
+                asset inputs:file = @../textures/wheels_normal.jpg@
+                float4 inputs:scale = (2, 2, 2, 1)
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Wheel/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "occlusion_tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../textures/wheels_occlusion.jpg@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </sedan_model3/Looks/Wheel/st.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float outputs:r
+            }
+        }
+
+        def Material "WheelFlat"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/WheelFlat/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.04, 0.04, 0.045)
+                float inputs:metallic = 0.2
+                float inputs:roughness = 0.6
+                token outputs:surface
+            }
+        }
+
+        def Material "Glass"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/Glass/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.01, 0.012, 0.015)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.05
+                token outputs:surface
+            }
+        }
+
+        def Material "Lamp"
+        {
+            token outputs:surface.connect = </sedan_model3/Looks/Lamp/surface.outputs:surface>
+
+            def Shader "surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.55, 0.55, 0.55)
+                float inputs:metallic = 0.6
+                float inputs:roughness = 0.08
+                token outputs:surface
+            }
+        }
+    }
+}
+

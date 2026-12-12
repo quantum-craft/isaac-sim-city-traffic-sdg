@@ -1,0 +1,192 @@
+#usda 1.0
+(
+    defaultPrim = "sedan_model3"
+    doc = "Sedan. Geometry and textures: Tesla Model 3 model from the Webots simulator (Cyberbotics Ltd.), CC BY 4.0, converted to USD with assets/tools/import_vehicle.py (levels of detail added, textures resized)."
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "sedan_model3" (
+    prepend apiSchemas = ["GeomModelAPI"]
+    assetInfo = {
+        string license = "CC-BY-4.0"
+        string name = "sedan_model3"
+        string source = "https://github.com/cyberbotics/webots/tree/master/projects/vehicles/protos/tesla"
+    }
+    kind = "component"
+    variants = {
+        string LOD = "high"
+        string paint = "white"
+    }
+    prepend variantSets = ["paint", "LOD"]
+)
+{
+    float3[] extentsHint = [(-2.3448262, -1.059655, 0), (2.3448262, 1.059655, 1.4620154)]
+    variantSet "paint" = {
+        "black" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.03, 0.03, 0.035, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.03, 0.03, 0.035)
+                    }
+                }
+            }
+
+        }
+        "blue" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.04, 0.12, 0.4, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.04, 0.12, 0.4)
+                    }
+                }
+            }
+
+        }
+        "grey" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.22, 0.23, 0.25, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.22, 0.23, 0.25)
+                    }
+                }
+            }
+
+        }
+        "red" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.55, 0.03, 0.03, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.55, 0.03, 0.03)
+                    }
+                }
+            }
+
+        }
+        "silver" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.55, 0.57, 0.6, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.55, 0.57, 0.6)
+                    }
+                }
+            }
+
+        }
+        "white" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.9, 0.9, 0.88, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.9, 0.9, 0.88)
+                    }
+                }
+            }
+
+        }
+        "yellow" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "diffuseColor_tex"
+                    {
+                        custom float4 inputs:scale = (0.9, 0.62, 0.02, 1)
+                    }
+                }
+
+                over "BodyFlat"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.9, 0.62, 0.02)
+                    }
+                }
+            }
+
+        }
+    }
+    variantSet "LOD" = {
+        "high" (
+            prepend payload = @./payload/lod0.usdc@
+        ) {
+
+        }
+        "low" (
+            prepend payload = @./payload/lod2.usdc@
+        ) {
+
+        }
+        "mid" (
+            prepend payload = @./payload/lod1.usdc@
+        ) {
+
+        }
+    }
+}
+

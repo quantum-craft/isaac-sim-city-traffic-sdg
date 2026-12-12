@@ -1,0 +1,136 @@
+#usda 1.0
+(
+    defaultPrim = "van_sprinter"
+    doc = "Van. Geometry: Mercedes-Benz Sprinter model from the Webots simulator (Cyberbotics Ltd.), Apache 2.0, converted to USD with assets/tools/import_vehicle.py (logos and interior left out, plain wheels, levels of detail added)."
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "van_sprinter" (
+    prepend apiSchemas = ["GeomModelAPI"]
+    assetInfo = {
+        string license = "Apache-2.0"
+        string name = "van_sprinter"
+        string source = "https://github.com/cyberbotics/webots/tree/master/projects/vehicles/protos/mercedes_benz"
+    }
+    kind = "component"
+    variants = {
+        string LOD = "high"
+        string paint = "white"
+    }
+    prepend variantSets = ["paint", "LOD"]
+)
+{
+    float3[] extentsHint = [(-3.508845, -1.23315, 0), (3.508845, 1.23315, 2.69372)]
+    variantSet "paint" = {
+        "black" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.03, 0.03, 0.035)
+                    }
+                }
+            }
+
+        }
+        "blue" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.04, 0.12, 0.4)
+                    }
+                }
+            }
+
+        }
+        "grey" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.22, 0.23, 0.25)
+                    }
+                }
+            }
+
+        }
+        "red" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.55, 0.03, 0.03)
+                    }
+                }
+            }
+
+        }
+        "silver" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.55, 0.57, 0.6)
+                    }
+                }
+            }
+
+        }
+        "white" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.9, 0.9, 0.88)
+                    }
+                }
+            }
+
+        }
+        "yellow" {
+            over "Looks"
+            {
+                over "Body"
+                {
+                    over "surface"
+                    {
+                        custom color3f inputs:diffuseColor = (0.9, 0.62, 0.02)
+                    }
+                }
+            }
+
+        }
+    }
+    variantSet "LOD" = {
+        "high" (
+            prepend payload = @./payload/lod0.usdc@
+        ) {
+
+        }
+        "low" (
+            prepend payload = @./payload/lod2.usdc@
+        ) {
+
+        }
+        "mid" (
+            prepend payload = @./payload/lod1.usdc@
+        ) {
+
+        }
+    }
+}
+
