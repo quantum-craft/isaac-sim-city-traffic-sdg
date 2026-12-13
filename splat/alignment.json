@@ -1,0 +1,35 @@
+{
+ "up": [
+  -0.03014408765826667,
+  -0.9328658640312244,
+  -0.3589604625923698
+ ],
+ "origin": [
+  -0.10852894546073914,
+  1.4541836639785721,
+  -0.021691167107839276
+ ],
+ "forward": [
+  0.5612351571274782,
+  -0.3129653401320208,
+  0.766203494040678
+ ],
+ "left": [
+  -0.8271072677611687,
+  -0.1783647263371485,
+  0.5329911744253638
+ ],
+ "check": {
+  "gaussians": 1000000,
+  "ground_inliers": 1838,
+  "ground_residual_rms_mm": 15.3,
+  "up_vs_mean_camera_up_deg": 2.22,
+  "camera_height_m_min_median_max": [
+   0.76,
+   1.44,
+   1.97
+  ],
+  "solid_gaussians_more_than_10cm_below_ground_within_6m_pct": 12.7
+ },
+ "sample": "/Isaac/Samples/Scene_ParticleField/valiant_auto.usdz"
+}

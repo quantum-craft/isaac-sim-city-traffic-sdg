@@ -3,3 +3,4 @@ city/city.usda
 __pycache__/
 *.pyc
 city/city_trees.usdc
+splat/splat_scene.usda

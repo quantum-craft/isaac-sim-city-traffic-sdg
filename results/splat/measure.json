@@ -1,0 +1,179 @@
+{
+ "isaac_sim": "6.2.0",
+ "date": "2026-12-13 12:53",
+ "build": {
+  "drawn_s": 5.1,
+  "render_error": 0.9958043981481481,
+  "attempts": 1
+ },
+ "gaussians": 1000000,
+ "cost": {
+  "renderer": "RealTimePathTracing",
+  "frames_timed": 150,
+  "modes": [
+   "1280x720 DLSS",
+   "3840x2160 DLSS",
+   "3840x2160 DLAA"
+  ],
+  "capture_drawn_s": 5.1,
+  "cases": {
+   "capture_and_mesh_car": {
+    "1280x720 DLSS": {
+     "fps": 112.7,
+     "frame_ms": 8.87,
+     "gpu_mb": 3216.9,
+     "gpu_mb_smi": 4208.0,
+     "gpu_free_mb": 12060.1
+    },
+    "3840x2160 DLSS": {
+     "fps": 24.4,
+     "frame_ms": 41.02,
+     "gpu_mb": 5112.2,
+     "gpu_mb_smi": 5931.0,
+     "gpu_free_mb": 10164.8
+    },
+    "3840x2160 DLAA": {
+     "fps": 7.5,
+     "frame_ms": 133.3,
+     "gpu_mb": 8433.0,
+     "gpu_mb_smi": 9248.0,
+     "gpu_free_mb": 6844.0
+    }
+   },
+   "capture_only": {
+    "1280x720 DLSS": {
+     "fps": 128.0,
+     "frame_ms": 7.82,
+     "gpu_mb": 3168.9,
+     "gpu_mb_smi": 4161.0,
+     "gpu_free_mb": 12108.1
+    },
+    "3840x2160 DLSS": {
+     "fps": 29.1,
+     "frame_ms": 34.4,
+     "gpu_mb": 4944.2,
+     "gpu_mb_smi": 5762.0,
+     "gpu_free_mb": 10332.8
+    },
+    "3840x2160 DLAA": {
+     "fps": 8.5,
+     "frame_ms": 118.31,
+     "gpu_mb": 8385.0,
+     "gpu_mb_smi": 9205.0,
+     "gpu_free_mb": 6892.0
+    }
+   },
+   "mesh_car_only": {
+    "3840x2160 DLAA": {
+     "fps": 37.5,
+     "frame_ms": 26.65,
+     "gpu_mb": 7774.8,
+     "gpu_mb_smi": 8590.0,
+     "gpu_free_mb": 7502.2
+    },
+    "3840x2160 DLSS": {
+     "fps": 100.6,
+     "frame_ms": 9.94,
+     "gpu_mb": 5720.6,
+     "gpu_mb_smi": 6535.0,
+     "gpu_free_mb": 9556.4
+    },
+    "1280x720 DLSS": {
+     "fps": 274.4,
+     "frame_ms": 3.64,
+     "gpu_mb": 4759.0,
+     "gpu_mb_smi": 5750.0,
+     "gpu_free_mb": 10518.0
+    }
+   },
+   "empty": {
+    "3840x2160 DLAA": {
+     "fps": 47.8,
+     "frame_ms": 20.91,
+     "gpu_mb": 7726.8,
+     "gpu_mb_smi": 8542.0,
+     "gpu_free_mb": 7550.2
+    },
+    "3840x2160 DLSS": {
+     "fps": 132.5,
+     "frame_ms": 7.55,
+     "gpu_mb": 5720.6,
+     "gpu_mb_smi": 6535.0,
+     "gpu_free_mb": 9556.4
+    },
+    "1280x720 DLSS": {
+     "fps": 201.4,
+     "frame_ms": 4.97,
+     "gpu_mb": 4751.5,
+     "gpu_mb_smi": 5746.0,
+     "gpu_free_mb": 10525.5
+    }
+   }
+  }
+ },
+ "labels": {
+  "camera": "/World/Cameras/behind_capture",
+  "resolution": [
+   1280,
+   720
+  ],
+  "mesh_car_alone": {
+   "class_pixels": {
+    "BACKGROUND": 850767,
+    "UNLABELLED": 0,
+    "car": 70833
+   },
+   "car_box": [
+    381,
+    232,
+    868,
+    438
+   ]
+  },
+  "with_capture": {
+   "class_pixels": {
+    "BACKGROUND": 20311,
+    "UNLABELLED": 0,
+    "car": 43836,
+    "capture": 857453
+   },
+   "car_box": [
+    381,
+    232,
+    868,
+    417
+   ]
+  },
+  "mesh_car_pixels_alone": 70833,
+  "of_those_hidden_by_capture_in_depth": 26421,
+  "of_those_hidden_still_labelled_car": 0,
+  "depth_finite_fraction": 0.978,
+  "depth_check": {
+   "pixels_sampled": 4000,
+   "gaussians_compared": 151251,
+   "distance_to_nearest_gaussian_m_median": 0.068,
+   "distance_to_nearest_gaussian_m_p90": 0.599,
+   "within_5cm_pct": 41.4,
+   "within_10cm_pct": 61.1,
+   "reprojection_error_px_max": 0.0
+  }
+ },
+ "physics": {
+  "drop_from_0.5m": {
+   "start_z": 0.5,
+   "rest_z": 0.0,
+   "lowest_z": 0.0
+  },
+  "slide_at_captured_car_with_proxy": {
+   "start_y": 4.0,
+   "rest_y": 1.77,
+   "lowest_y": 1.77
+  },
+  "slide_at_captured_car_without_proxy": {
+   "start_y": 4.0,
+   "rest_y": 0.38,
+   "lowest_y": 0.38
+  }
+ },
+ "render_error_at_end": 1.1157407407407407
+}

@@ -17,6 +17,11 @@ library for the sky, the road materials and the trees. A scale test measures wha
 payloads and the level of detail are worth, and a small analysis module computes how much of the
 sidewalks is in shade at a given hour.
 
+A second, separate stage (`splat/`) puts a 3D Gaussian splat capture of a real street next to the
+mesh car and measures what that takes: bringing the capture into the stage's frame and scale, its
+exposure, its cost per pixel, what Replicator labels and physics do with it, and where it stops
+working.
+
 ![The city: overview, a CCTV view and street level](docs/images/city_models.jpg)
 
 ![Ten CCTV views of the running city](docs/images/city_10cams.png)
@@ -44,6 +49,7 @@ sidewalks is in shade at a given hour.
 | Materials and scenery | `city/build_city.py` | HDR sky, MDL road materials projected in world space, window textures on the buildings, street trees from NVIDIA's library with their units corrected |
 | Scale test | `city/tools/bench_assets.py`, `results/assets/` | 160 to 2000 cars, instanced or not, three levels of detail, payloads loaded or not: opening time, frame rate, memory |
 | Analysis module | `city/tools/shade_analysis.py`, `results/shade/` | Shade on the sidewalks by date and hour, from the buildings and from the trees, computed by looking at the city from the sun with two Replicator annotators |
+| 3D Gaussian splatting | `splat/`, `results/splat/` | A captured street (1,000,000 Gaussians, OpenUSD ParticleField) referenced into a stage with the mesh car: alignment and scale from the data, exposure, cost per pixel, labels, depth, collider proxies, and the renderer faults met on the way |
 
 Sample output (camera 7, round 4): annotated RGB and semantic mask; the boxes are in
 `results/sample_bbox_cam7_0004.json`.
@@ -85,9 +91,18 @@ traffic data was added); the table is in
 Models, materials and scale (`assets/README.md`): with instanced vehicle models the same run reaches a
 real-time factor of 0.82, and with the textured scenery and 345 street trees on top 0.78; every traffic
 statistic of the textured run is identical to the one without scenery, as it must be. 2000 instanced
-sedans (25 million triangles) open in 0.83 s against 6.43 s without instancing, and render at 4K at the
+sedans (25 million triangles) open in 0.83 s against 6.43 s without instancing, and render at 4K (DLSS) at the
 same 66 frames per second either way. The numbers and what they mean:
 [assets/README.md](assets/README.md#measurements).
+
+Gaussian splat capture (`splat/README.md`): a capture of a parked car and its street, referenced
+into a stage with the mesh car behind it. The capture is 21 degrees off the stage's up axis and 8 %
+smaller than metres (wheelbase 2.484 units against 2.692 m); it is black until its material undoes
+the viewport's tone mapping; it costs 12 ms per million pixels rendered whatever the mode (29 frames
+per second at 4K with DLSS, 8.5 with DLAA), appears 5 s after it is referenced, hides the mesh car
+correctly in Replicator's labels, and has no surfaces for physics until proxies are added.
+
+![A captured car and a mesh car in one stage](docs/images/splat_scene.jpg)
 
 Shade analysis (`city/tools/shade_analysis.py`): at noon on 21 June the sun stands 88 degrees high over
 this street grid, the buildings shade none of the 15,300 m2 of walkway and the 345 street trees shade
@@ -178,11 +193,17 @@ assets/
   tools/                   model importer, facade texture generator
   README.md                how the stage is composed from the assets, levels of detail, measurements
   THIRD_PARTY.md           sources and licences of the models
+splat/
+  build_splat_scene.py     a 3D Gaussian splat capture, collider proxies and the mesh car in one stage
+  align_capture.py         ground plane and heading of the capture, fitted from its Gaussians and cameras
+  measure_splat.py         cost, labels, depth and physics of that stage
+  README.md                what it took, what it costs, what works and what does not
 exts/
   citytwin.traffic.data/   Kit extension: the Traffic Data panel
 replicator_static/
   replicator_cars.py       per-frame domain randomization with Replicator
-results/                   stats of the data runs, the A/B runs, the asset scale test and the shade analysis
+results/                   stats of the data runs, the A/B runs, the asset scale test, the shade analysis
+                           and the splat measurements
 docs/images/               figures used here
 output/                    generated, not in git
 ```
