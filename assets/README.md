@@ -164,7 +164,8 @@ One capture round of the ten cameras, stage stopped:
 | red ash, white ash, largetooth aspen | 13,272 | 1.1 to 1.2 s | 1.1 s | 1.0 s |
 
 **Scale test.** `city/tools/bench_assets.py`: parked cars on a grid, no physics, one camera that sees all of
-them, viewport at 3840 x 2160 with DLAA. Every case is written to a file, opened from disk and measured once.
+them, viewport at 3840 x 2160 with DLSS in its performance mode (rendered at 1920 x 1080, upscaled).
+Every case is written to a file, opened from disk and measured once.
 The rows for 2000 cars (the file has 160 and 800 as well):
 
 | 2000 cars | triangles | stage opens in | 60 frames drawn after | frames per second |
@@ -195,7 +196,10 @@ What the numbers say:
   left unloaded: 2000 cars are there as bounding boxes, and geometry can then be loaded for the ones needed.
 
 Limits: one run per case, not repeated. Parked cars only. At 1280 x 720 Kit's main loop tops out near 300
-frames per second whatever is drawn, which is why the test renders at 4K. Kit's GPU memory figure moves in
+frames per second whatever is drawn, which is why the test renders at 4K. An earlier version of this page
+said "DLAA": the script asked for it once, but opening a stage resets the anti-aliasing mode to DLSS, so
+every case ran with DLSS. With DLAA really on, an empty stage renders at 38 frames per second instead of
+110 (measured on 13 Dec, `splat/README.md`); the comparisons between the cases above do not depend on it. Kit's GPU memory figure moves in
 coarse steps and keeps memory from earlier cases, so only the largest difference is quoted. Process memory
 creeps up over the whole run, so only the growth while a stage opens is used.
 

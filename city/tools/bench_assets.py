@@ -5,7 +5,8 @@ The test scene is as simple as possible on purpose: a ground plane, a sun, one c
 car, and N parked cars on a grid. No physics and no traffic logic, so the numbers are about USD
 composition and rendering only. Every case is written to a .usda file, opened from disk like any stage,
 and measured once the renderer has finished loading. The viewport is set to 4K for the test and
-restored afterwards.
+restored afterwards. Anti-aliasing is DLSS in its performance mode, the default: the picture is
+rendered at 1920 x 1080 and upscaled to 4K (see ANTIALIASING below).
 
 Run in Window > Script Editor (Isaac Sim 6.2), with your clone's path:
     import runpy; runpy.run_path(r'C:\\path\\to\\isaac-sim-city-traffic-sdg\\city\\tools\\bench_assets.py')
@@ -50,8 +51,15 @@ CASES = {  # name: (asset or None for the boxes, LOD variant, instanceable, larg
 SETTLE_FRAMES = 90      # frames without pending loads before measuring
 MEASURE_FRAMES = 300    # rendered viewport frames timed for the frame rate
 # Kit's main loop tops out near 300 frames per second on this machine whatever is drawn. The test
-# renders at 4K with DLAA (no upscaling) so that the GPU is the limit and the cases can be told apart.
+# renders to a 4K viewport so that the GPU is the limit and the cases can be told apart.
 RESOLUTION = (3840, 2160)
+# /rtx/post/aa/op: 3 = DLSS (performance mode: rendered at half the width and height, upscaled),
+# 4 = DLAA (rendered at the full resolution; about a third of the frame rate: an empty stage goes
+# from 110 to 38 frames per second). Opening a stage resets this setting to 3, so it is applied
+# after each stage has opened. The results in results/assets/ were taken with 3: the first version
+# of this script set 4 once at the start, every stage it opened set it back, and the README called
+# the result "DLAA" until that was noticed (13 Dec 2026).
+ANTIALIASING = 3
 SNAPSHOT_AT = 2000      # a viewport image is saved for the cases with this many cars
 
 
@@ -199,6 +207,7 @@ async def run_case(ctx, viewport, name, n, asset, lod, instanceable, load, empty
     await ctx.open_stage_async(path, load_set)
     t_open = time.perf_counter() - t0
     viewport.camera_path = "/World/Camera"
+    carb.settings.get_settings().set("/rtx/post/aa/op", ANTIALIASING)   # the stage that just opened reset it
     t_ready = t_open + await wait_loaded(ctx)
     await viewport.wait_for_rendered_frames(60)
     t_first = time.perf_counter() - t0          # everything composed, uploaded and 60 frames drawn
@@ -242,10 +251,10 @@ async def main():
     resolution = tuple(viewport.resolution)
     settings.set("/app/runLoops/main/rateLimitEnabled", False)   # measure the renderer, not the frame cap
     settings.set("/app/vsync", False)
-    settings.set("/rtx/post/aa/op", 4)                           # DLAA: render at the full resolution
     viewport.resolution = RESOLUTION
     rows, done = [], f"{OUT}/results.json"
     await ctx.new_stage_async()
+    settings.set("/rtx/post/aa/op", ANTIALIASING)                # after the new stage: it resets the setting
     await settle_memory(15.0)
     await viewport.wait_for_rendered_frames(120)
     empty = gpu_memory_mb()                                      # an empty stage at this resolution
@@ -268,7 +277,7 @@ async def main():
         viewport.resolution = resolution
         await ctx.new_stage_async()
     with open(done, "w", encoding="utf-8") as fh:
-        json.dump({"when": time.strftime("%Y-%m-%d %H:%M"), "resolution": list(RESOLUTION), "anti_aliasing": "DLAA",
+        json.dump({"when": time.strftime("%Y-%m-%d %H:%M"), "resolution": list(RESOLUTION), "anti_aliasing": {3: "DLSS (performance mode)", 4: "DLAA"}.get(ANTIALIASING, str(ANTIALIASING)),
                    "renderer": str(settings.get("/rtx/rendermode")), "empty_stage": {"gpu_mb": empty[0], "gpu_mb_smi": empty[1],
                    "fps": round(empty_fps, 1)}, "rows": rows}, fh, indent=1)
     carb.log_warn(f"[bench] done: {len(rows)} cases -> {done}")

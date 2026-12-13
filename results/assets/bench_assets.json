@@ -4,7 +4,8 @@
   3840,
   2160
  ],
- "anti_aliasing": "DLAA",
+ "anti_aliasing": "DLSS (performance mode)",
+ "anti_aliasing_note": "Corrected 2026-12-13. The script set DLAA once before the cases, and every stage it opened reset the setting to DLSS; this file said DLAA until that was noticed. The numbers are unchanged.",
  "renderer": "RealTimePathTracing",
  "empty_stage": {
   "gpu_mb": 4266.6,
