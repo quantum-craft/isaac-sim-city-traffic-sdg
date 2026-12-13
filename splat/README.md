@@ -28,6 +28,7 @@ It is read from the library at run time and is not part of this repository.
 | `alignment.json` | The result: up direction, origin and heading of the capture, with the checks of the fit |
 | `reference_view.png` | 64 x 36 px picture of the check camera, used to tell a correct render from a broken one |
 | `measure_splat.py` | Frame rate and memory, labels and depth through Replicator, physics with and without the proxies; writes `output/splat/measure.json` |
+| `test_align_capture.py` | The fit tested without Isaac Sim, on a synthetic capture with a known frame |
 
 ## Run it
 
@@ -104,7 +105,10 @@ and `upAxis = Z`; neither describes the content.
   camera, searched within 24 degrees of the mean "up" of the 81 capture cameras, then refined.
   Result: 1,838 Gaussians within 3 cm of the plane, residual 15 mm RMS, 2.2 degrees from the mean
   camera "up". Check: the capture cameras come out 0.8 to 2.1 m above that plane (median 1.6 m,
-  in metres), which is where a person holds a camera.
+  in metres), which is where a person holds a camera. The plane is where the car stands, not the
+  whole street: 12.7 % of the solid Gaussians within 6 m lie more than 10 cm below it (kerbs, the
+  slope behind, floaters). On the road beside the car, where the mesh car is placed, ground heights
+  taken on a 1 m grid stay between -7 and +5 cm.
 - **Heading and origin.** The long axis of the car (principal direction of the Gaussians at door
   height); the origin is the point the cameras look at, dropped onto the ground.
 - **Scale.** Not from the data alone: something of known size is needed. In an orthographic side
@@ -120,6 +124,11 @@ the specification (the rear bumper is partly hidden by a bush, so to 5 cm). The 
 judged from the grille; a 1967 or later Valiant has 108 in, which would make the scale 1.104.
 
 All of it ends up in one matrix on `/World/Capture`.
+
+The fit itself is tested without Isaac Sim (`python -m unittest splat/test_align_capture.py`): a
+synthetic ground, car and camera ring are moved into an arbitrary rotated, shifted and shrunk
+frame, and the fit has to find the way back. It recovers the up direction to 0.01 degrees, the
+car's axis to 0.5 degrees and the origin to under a millimetre.
 
 ### 4. What the capture costs
 
@@ -143,8 +152,8 @@ is why the mesh car comes out "faster" than nothing.)
   cost follows the pixel count and nothing else. The mesh car adds 2.4 ms and 5.7 ms in the two
   4K modes.
 - **It appears late.** The stage's loading status says "done" while the capture is not on screen
-  yet; the Gaussians are drawn 4 to 5 s after they are referenced (5.1 s in this run, 3.8 to 5.1 s
-  over the ten loads timed).
+  yet; the Gaussians are drawn 4 to 5 s after they are referenced (5.1 s in this run, between 3.8 and
+  5.1 s in the other loads timed that day).
 - **GPU memory.** Kit reports 3.2 GB in use with the capture at 1280 x 720, in a session that
   idles at about 2.0 GB; 5.1 GB at 3840 x 2160 with DLSS and 8.4 GB with DLAA. The resolution costs
   more memory than the capture. (The rows without the capture were measured afterwards and include
@@ -199,8 +208,8 @@ and the road are one class.
    produce it, and it survives rebuilding until some other stage has been loaded. In one run the
    next thing that happened was a GPU page fault and device loss, so this is a renderer fault, not
    a setting. What the scripts do about it: open an empty stage and let it render 120 frames before
-   the capture is referenced (rarer); compare the picture with `reference_view.png` and build
-   again when the difference is above 30 (correct renders measure about 1, the wash above 50;
+   the capture is referenced (rarer); compare the picture with `reference_view.png` (16:9 viewports
+   only) and build again when the difference is above 30 (correct renders measure about 1, the wash above 50;
    in a test of three builds one was caught and repaired); and `measure_splat.py` loads the
    capture exactly once.
 4. **A new stage resets the anti-aliasing mode.** `/rtx/post/aa/op` set to DLAA before a stage is

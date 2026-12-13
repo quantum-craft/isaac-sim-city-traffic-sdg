@@ -200,6 +200,9 @@ async def render_error(write_reference=False):
                 break
         if image is None:
             return None
+        if abs(image.shape[1] / image.shape[0] - 16 / 9) > 0.03:
+            carb.log_warn("[splat] render check skipped: the viewport is not 16:9, the reference picture is")
+            return None
         small = cv2.resize(image, (64, 36), interpolation=cv2.INTER_AREA)
         if write_reference:
             cv2.imwrite(os.path.join(HERE, REFERENCE), small)

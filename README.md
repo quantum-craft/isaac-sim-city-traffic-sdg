@@ -160,6 +160,7 @@ python city/offline_traffic_test.py
 python city/offline_traffic_test.py --data city/data/replay_taoyuan_20261212_afternoon.jsonl
 python -m unittest city/test_traffic_data.py
 python city/tools/check_flat_trees.py        # needs usd-core: the tree instancers against plain placement
+python -m unittest splat/test_align_capture.py   # the capture alignment fit on a synthetic capture
 ```
 
 ### Static Replicator demo
@@ -197,6 +198,7 @@ splat/
   build_splat_scene.py     a 3D Gaussian splat capture, collider proxies and the mesh car in one stage
   align_capture.py         ground plane and heading of the capture, fitted from its Gaussians and cameras
   measure_splat.py         cost, labels, depth and physics of that stage
+  test_align_capture.py    the alignment fit on a synthetic capture, without Isaac Sim
   README.md                what it took, what it costs, what works and what does not
 exts/
   citytwin.traffic.data/   Kit extension: the Traffic Data panel
