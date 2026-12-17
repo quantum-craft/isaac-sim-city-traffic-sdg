@@ -1,5 +1,23 @@
 # Isaac Sim city traffic + synthetic data (SDG)
 
+> **In 30 seconds**
+>
+> A digital twin of a city block in NVIDIA Isaac Sim 6.2, driven by real traffic data, that produces
+> labelled training data for vision AI from city CCTV cameras.
+>
+> - **Real data in, checked against reality:** Taoyuan vehicle-detector open data sets the traffic;
+>   simulated flow matches the measurement (GEH < 5) on 83.8 % of the 80 street segments.
+> - **Synthetic data out:** 10 CCTV cameras capture RGB, 2D boxes and semantic masks through Replicator:
+>   100 labelled 1280 x 720 images from one 7-minute run.
+> - **Built for scale:** OpenUSD references, payloads, variants and instancing; 2000 instanced cars
+>   open in 0.83 s instead of 6.43 s.
+> - **Captured reality next to modelled assets:** a 1,000,000-Gaussian 3DGS capture (NVIDIA's sample)
+>   in the same stage as a mesh car, aligned, measured and labelled by Replicator.
+>
+> Stack: OpenUSD · Omniverse Replicator · PhysX · Kit extension (omni.ui) · Python.
+>
+> 以 Isaac Sim 建立的城市數位孿生：用桃園真實車流資料驅動，自動為城市 CCTV 視覺 AI 產生帶標註的訓練資料。
+
 A small digital-twin style city in NVIDIA Isaac Sim 6.2, built entirely from Python/USD:
 a 5 x 5 junction street grid with traffic signals, cars and 120 pedestrians as PhysX rigid
 bodies driven by a Behavior Script on a fixed 60 Hz tick (the CARLA synchronous-mode model), and
