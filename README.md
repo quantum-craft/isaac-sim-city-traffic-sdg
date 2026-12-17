@@ -1,22 +1,15 @@
 # Isaac Sim city traffic + synthetic data (SDG)
 
-> **In 30 seconds**
+> **三十秒看懂**
 >
-> A digital twin of a city block in NVIDIA Isaac Sim 6.2, driven by real traffic data, that produces
-> labelled training data for vision AI from city CCTV cameras.
+> 以 NVIDIA Isaac Sim 6.2 建立的城市街區數位孿生：用真實車流資料驅動，自動為城市 CCTV 視覺 AI 產生帶標註的訓練資料。
 >
-> - **Real data in, checked against reality:** Taoyuan vehicle-detector open data sets the traffic;
->   simulated flow matches the measurement (GEH < 5) on 83.8 % of the 80 street segments.
-> - **Synthetic data out:** 10 CCTV cameras capture RGB, 2D boxes and semantic masks through Replicator:
->   100 labelled 1280 x 720 images from one 7-minute run.
-> - **Built for scale:** OpenUSD references, payloads, variants and instancing; 2000 instanced cars
->   open in 0.83 s instead of 6.43 s.
-> - **Captured reality next to modelled assets:** a 1,000,000-Gaussian 3DGS capture (NVIDIA's sample)
->   in the same stage as a mesh car, aligned, measured and labelled by Replicator.
+> - **真實資料驅動，並與實測比對：** 桃園市車輛偵測器（VD）開放資料決定車流；80 個路段中有 83.8 % 的模擬車流與實測吻合（GEH < 5）。
+> - **產出合成訓練資料：** 10 支 CCTV 攝影機透過 Replicator 擷取 RGB、2D bounding box 與語意分割；一次 7 分鐘的模擬產出 100 張 1280 x 720 的標註影像。
+> - **為大規模場景設計：** 使用 OpenUSD 的 reference、payload、variant 與 instancing；2000 台車以 instancing 開啟只需 0.83 秒（未使用時 6.43 秒）。
+> - **實景掃描與模型並存：** 100 萬個 Gaussian 的 3DGS 實景掃描（NVIDIA 範例檔）與 mesh 車輛放在同一場景，完成對齊、效能量測，並由 Replicator 正確標註。
 >
-> Stack: OpenUSD · Omniverse Replicator · PhysX · Kit extension (omni.ui) · Python.
->
-> 以 Isaac Sim 建立的城市數位孿生：用桃園真實車流資料驅動，自動為城市 CCTV 視覺 AI 產生帶標註的訓練資料。
+> 技術：OpenUSD · Omniverse Replicator · PhysX · Kit extension（omni.ui）· Python
 
 A small digital-twin style city in NVIDIA Isaac Sim 6.2, built entirely from Python/USD:
 a 5 x 5 junction street grid with traffic signals, cars and 120 pedestrians as PhysX rigid
